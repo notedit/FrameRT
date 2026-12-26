@@ -59,3 +59,7 @@ npm run bench -- 5
 ## GSAP 实验
 
 [普通对象示例](examples/gsap.tsx) 在 Node 中创建 paused 时间线，手动调用 totalTime 并关闭自主 ticker。适用于独占该 JS 进程的离线场景。乱序测试覆盖首尾和中间时间点。禁止依赖 DOM、CSSPlugin、ScrollTrigger、实时回调或共享 ticker。GSAP 3.13.0 仅作为开发依赖，由 npm 安装，源码包不包含其库文件。其 [Standard License](https://gsap.com/standard-license/) 单独适用，发布含 GSAP 的应用或工具前需核对当时的分发条款。
+
+## 离线预览实验
+
+安装 ffplay 后执行 `npm run preview -- examples/product.tsx --at 120`。先渲染临时 MP4，随后由 ffplay 从指定帧对应的时间开始播放。空格暂停，右键拖动定位，S 单帧前进，Q 退出。采用音频主时钟，静音文件由播放器回退。正常退出后清理临时文件。该模式需等待导出完成，实时 wgpu 窗口与精确交互定位仍在 #11 跟踪。

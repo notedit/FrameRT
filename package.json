@@ -13,7 +13,8 @@
     "test": "npm run build && node --test",
     "demo": "node cli.mjs render examples/intro.tsx --out out/intro.mp4",
     "verify": "npm run build && node scripts/verify.mjs",
-    "bench": "cargo build --release --locked && node scripts/bench.mjs"
+    "bench": "cargo build --release --locked && node scripts/bench.mjs",
+    "preview": "npm run build && node scripts/preview.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
