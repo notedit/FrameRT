@@ -14,9 +14,13 @@ import { loadProject, packets } from "../project.mjs";
 const repeats = Number(process.argv[2] ?? 5);
 if (!Number.isInteger(repeats) || repeats < 1 || repeats > 100)
   throw Error("Use npm run bench -- 5");
-const scene = "examples/intro.tsx";
+const scene = process.argv[3] ?? "examples/intro.tsx";
 const video = await loadProject(scene);
 const { width, height, fps, frames } = video;
+if (width * height * frames * 4 > 4 * 1024 ** 3)
+  throw Error(
+    "Benchmark needs more than 4 GiB raw scratch space. Use a shorter scene.",
+  );
 const root = mkdtempSync(join(tmpdir(), "framert-"));
 const raw = join(root, "frames.rgba");
 let adapter;

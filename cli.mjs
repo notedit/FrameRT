@@ -153,6 +153,10 @@ async function main() {
   if (cmd === "init" && file && !extra.length) return emit(await init(file));
   if (cmd === "compositions" && !extra.length)
     return emit(await compositions(file ?? "."));
+  if (cmd === "docs") {
+    const path = fileURLToPath(new URL("./README.md", import.meta.url));
+    return emit({ path, markdown: await readFile(path, "utf8") });
+  }
   if (cmd === "info") return emit(info());
   if (cmd === "doctor") {
     const report = doctor(binary);

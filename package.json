@@ -16,7 +16,8 @@
     "bench": "cargo build --release --locked && node scripts/bench.mjs",
     "preview": "npm run build && node scripts/preview.mjs",
     "encoders": "node scripts/encoders.mjs",
-    "studio": "npm run build && node studio/server.mjs"
+    "studio": "npm run build && node studio/server.mjs",
+    "reel": "npm run build && node scripts/reel.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

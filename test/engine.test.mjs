@@ -474,3 +474,7 @@ test("batch isolates invalid variables and emits distinct WebM and GIF variants"
     assert.ok(rgb[channel] > 200);
   }
 });
+
+test("offline docs include the CLI reference", () => {
+  assert.match(run("docs").markdown, /npm run bench/);
+});
