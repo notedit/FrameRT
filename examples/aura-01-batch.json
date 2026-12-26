@@ -1,0 +1,12 @@
+[
+  {
+    "entry": "aura-01.tsx",
+    "out": "../out/demos/aura-01-obsidian.mp4",
+    "vars": { "finish": "obsidian", "lang": "zh", "mode": "live", "spp": 4 }
+  },
+  {
+    "entry": "aura-01.tsx",
+    "out": "../out/demos/aura-01-abyss-en.mp4",
+    "vars": { "finish": "abyss", "lang": "en", "mode": "live", "spp": 4 }
+  }
+]
