@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && cargo build --locked",
     "test": "npm run build && node --test",
     "demo": "node cli.mjs render examples/intro.tsx --out out/intro.mp4",
-    "verify": "npm run build && node scripts/verify.mjs"
+    "verify": "npm run build && node scripts/verify.mjs",
+    "bench": "cargo build --release --locked && node scripts/bench.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
