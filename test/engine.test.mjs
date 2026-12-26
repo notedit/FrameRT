@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const run = (...args) =>
+  JSON.parse(execFileSync(process.execPath, ["cli.mjs", ...args]));
+const intro = "examples/intro.tsx";
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), "framert-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("inspect metadata and reject out-of-range frames", () => {
+  assert.deepEqual(run("inspect", intro), {
+    width: 1280,
+    height: 720,
+    fps: [30, 1],
+    frames: 90,
+    duration: 3,
+  });
+  const result = spawnSync(process.execPath, [
+    "cli.mjs",
+    "frame",
+    intro,
+    "--at",
+    "90",
+    "--out",
+    "invalid.png",
+  ]);
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).message, /frame index/);
+});
+
+test("strip row padding, preserve layer order and blend in linear light", () => {
+  const rect = {
+    x: 0,
+    y: 0,
+    width: 66,
+    height: 10,
+    fill: "#ffffff",
+    radius: 0,
+    opacity: 0.5,
+  };
+  const input = [
+    { version: 1, width: 66, height: 10 },
+    [rect, { ...rect, width: 1, fill: "#ff0000", opacity: 1 }],
+    [],
+  ]
+    .map((x) => JSON.stringify(x))
+    .join("\n");
+  const data = execFileSync("target/debug/framert-render", { input });
+  assert.equal(data.length, 66 * 10 * 4 * 2);
+  for (let y = 0; y < 10; y++) {
+    const i = y * 66 * 4;
+    assert.deepEqual([...data.subarray(i, i + 4)], [255, 0, 0, 255]);
+    assert.ok(Math.abs(data[i + 4] - 188) <= 1);
+  }
+  assert.deepEqual([...data.subarray(-4)], [0, 0, 0, 255]);
+});
+
+test("do not replace existing files", (t) => {
+  const out = join(temp(t), "existing.png");
+  writeFileSync(out, "original");
+  const result = spawnSync(process.execPath, [
+    "cli.mjs",
+    "frame",
+    intro,
+    "--at",
+    "0",
+    "--out",
+    out,
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.equal(readFileSync(out, "utf8"), "original");
+});
+
+test("decode MP4 and compare marker positions with direct PNG renders", (t) => {
+  const dir = temp(t);
+  const movie = join(dir, "movie.mp4");
+  run("render", intro, "--out", movie);
+  const [stream] = JSON.parse(
+    execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-count_frames",
+      "-show_streams",
+      "-of",
+      "json",
+      movie,
+    ]),
+  ).streams;
+  assert.equal(stream.nb_read_frames, "90");
+  assert.equal(stream.r_frame_rate, "30/1");
+  assert.equal(stream.codec_name, "h264");
+  assert.equal(Number(stream.duration), 3);
+  for (const i of [0, 45, 89]) {
+    const png = join(dir, i + ".png");
+    run("frame", intro, "--at", String(i), "--out", png);
+    for (const file of [png, movie]) {
+      const pixels = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        file,
+        "-vf",
+        "select=eq(n\\," +
+          (file === png ? 0 : i) +
+          "),format=rgb24,crop=1280:1:0:654",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-",
+      ]);
+      const xs = [];
+      for (let x = 0; x < 1280; x++) if (pixels[x * 3 + 1] > 155) xs.push(x);
+      assert.ok(Math.abs(xs[0] - (80 + (1064 * i) / 89)) < 2);
+      assert.ok(Math.abs(xs.length - 56) < 3);
+    }
+  }
+});

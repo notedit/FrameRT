@@ -1,0 +1,192 @@
+use serde::Deserialize;
+use std::io::{self, BufRead, Write};
+use wgpu::{util::DeviceExt, *};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Header {
+    version: u32,
+    width: u32,
+    height: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rect {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    radius: f32,
+    fill: String,
+    opacity: f32,
+}
+
+fn instance(r: Rect, h: &Header) -> Result<[f32; 12], String> {
+    let hex = r
+        .fill
+        .strip_prefix('#')
+        .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or("expected #rrggbb")?;
+    if !(0.0..=1.0).contains(&r.opacity)
+        || r.width < 0.
+        || r.height < 0.
+        || r.radius < 0.
+        || [r.x, r.y, r.width, r.height, r.radius]
+            .iter()
+            .any(|x| x.abs() > 1e6)
+    {
+        return Err("invalid rectangle".into());
+    }
+    let channel = |i| {
+        let s = u8::from_str_radix(&hex[i..i + 2], 16).unwrap() as f32 / 255.;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Ok([
+        r.x,
+        r.y,
+        r.width,
+        r.height,
+        channel(0),
+        channel(2),
+        channel(4),
+        r.opacity,
+        2. / h.width as f32,
+        -2. / h.height as f32,
+        r.radius,
+        0.,
+    ])
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut lines = io::stdin().lock().lines();
+    let h: Header = serde_json::from_str(&lines.next().ok_or("missing header")??)?;
+    if h.version != 1 || !(1..=4096).contains(&h.width) || !(1..=4096).contains(&h.height) {
+        return Err("invalid header".into());
+    }
+    let gpu = Instance::default();
+    let adapter =
+        pollster::block_on(gpu.request_adapter(&Default::default())).ok_or("no wgpu adapter")?;
+    let info = adapter.get_info();
+    eprintln!(
+        "wgpu: {} {:?} {:?}",
+        info.name, info.backend, info.device_type
+    );
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&DeviceDescriptor::default(), None))?;
+    let size = Extent3d {
+        width: h.width,
+        height: h.height,
+        depth_or_array_layers: 1,
+    };
+    let format = TextureFormat::Rgba8UnormSrgb;
+    let target = device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let stride = (h.width * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+    let staging = device.create_buffer(&BufferDescriptor {
+        label: None,
+        size: (stride * h.height) as u64,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let shader = device.create_shader_module(include_wgsl!("rect.wgsl"));
+    let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: VertexState {
+            module: &shader,
+            entry_point: "vs",
+            buffers: &[VertexBufferLayout {
+                array_stride: 48,
+                step_mode: VertexStepMode::Instance,
+                attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
+            }],
+        },
+        primitive: PrimitiveState {
+            topology: PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        fragment: Some(FragmentState {
+            module: &shader,
+            entry_point: "fs",
+            targets: &[Some(ColorTargetState {
+                format,
+                blend: Some(BlendState::ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview: None,
+    });
+    let mut out = io::stdout().lock();
+    for line in lines {
+        let rects: Vec<Rect> = serde_json::from_str(&line?)?;
+        if rects.len() > 100000 {
+            return Err("node limit".into());
+        }
+        let data = rects
+            .into_iter()
+            .map(|r| instance(r, &h))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&data),
+                usage: BufferUsages::VERTEX,
+            });
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            if !data.is_empty() {
+                pass.set_pipeline(&pipeline);
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.draw(0..4, 0..data.len() as u32);
+            }
+        }
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            ImageCopyBuffer {
+                buffer: &staging,
+                layout: ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(MapMode::Read, move |r| tx.send(r).unwrap());
+        device.poll(Maintain::Wait);
+        rx.recv()??;
+        for row in slice.get_mapped_range().chunks_exact(stride as usize) {
+            out.write_all(&row[..h.width as usize * 4])?;
+        }
+        staging.unmap();
+    }
+    Ok(())
+}

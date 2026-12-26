@@ -1,0 +1,8 @@
+{
+  "name": "@framert/core",
+  "version": "0.0.1",
+  "exports": {
+    ".": "./index.ts",
+    "./jsx-runtime": "./jsx-runtime.ts"
+  }
+}
