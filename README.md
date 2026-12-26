@@ -63,3 +63,7 @@ npm run bench -- 5
 ## 离线预览实验
 
 安装 ffplay 后执行 `npm run preview -- examples/product.tsx --at 120`。先渲染临时 MP4，随后由 ffplay 从指定帧对应的时间开始播放。空格暂停，右键拖动定位，S 单帧前进，Q 退出。采用音频主时钟，静音文件由播放器回退。正常退出后清理临时文件。该模式需等待导出完成，实时 wgpu 窗口与精确交互定位仍在 #11 跟踪。
+
+## 本机编码器探测
+
+`npm run encoders` 依次尝试 libx264、NVENC、QSV、VA-API、VideoToolbox 和 AMF。也可指定 `npm run encoders -- h264_nvenc`，单项失败时以非零状态退出。Linux 下 VAAPI_DEVICE 默认 /dev/dri/renderD128。每项最多编码 30 秒，使用 90 帧 720p 高清色条，解码计数并核对 BT.709 有限范围标记。该命令测量 FFmpeg 测试链路，无法证明 FrameRT 的颜色转换精度、零拷贝或真实视频编码质量。常规 render 和 bench 仍固定使用 libx264。
