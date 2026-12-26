@@ -1,4 +1,5 @@
 mod layers;
+mod video;
 use layers::Layer;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -8,6 +9,10 @@ use wgpu::{util::DeviceExt, *};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
+    #[serde(default)]
+    videos: HashMap<String, String>,
+    #[serde(default)]
+    fps: [u32; 2],
     #[serde(default)]
     images: HashMap<String, String>,
     #[serde(default)]
@@ -140,7 +145,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         multisample: Default::default(),
         multiview: None,
     });
-    let mut cache = HashMap::new();
+    let mut videos = video::Videos::default();
+    let mut cache: HashMap<Option<Layer>, (BindGroup, usize)> = HashMap::new();
     let mut bytes = 0usize;
     let mut out = io::stdout().lock();
     for line in lines {
@@ -148,6 +154,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if rects.len() > 100000 {
             return Err("node limit".into());
         }
+        cache.retain(|key, cost| {
+            if matches!(key, Some(Layer::Video { .. })) {
+                bytes -= cost.1;
+                false
+            } else {
+                true
+            }
+        });
         // Evict only between frames so all draw ranges remain valid.
         if bytes > 128 << 20 || cache.len() > 512 {
             cache.clear();
@@ -175,12 +189,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             if !cache.contains_key(key) {
-                let (bind, cost) = layers::upload(&device, &queue, &pipeline, key.as_ref(), &h)?;
+                let (bind, cost) =
+                    layers::upload(&device, &queue, &pipeline, key.as_ref(), &h, &mut videos)?;
                 bytes += cost;
                 if bytes > 512 << 20 {
                     return Err("texture budget exceeded".into());
                 }
-                cache.insert(key.clone(), bind);
+                cache.insert(key.clone(), (bind, cost));
             }
             batches.push((key.clone(), clip, index as u32..index as u32 + 1));
         }
@@ -211,7 +226,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 for (key, [x, y, r, b], range) in &batches {
                     pass.set_scissor_rect(*x, *y, r - x, b - y);
-                    pass.set_bind_group(0, &cache[key], &[]);
+                    pass.set_bind_group(0, &cache[key].0, &[]);
                     pass.draw(0..4, range.clone());
                 }
             }

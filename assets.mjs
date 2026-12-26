@@ -8,6 +8,7 @@ export async function resolveAssets(file, video) {
   const manifest = [];
   const paths = {
     images: Object.create(null),
+    videos: Object.create(null),
     fonts: Object.create(null),
     audio: Object.create(null),
   };

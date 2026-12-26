@@ -341,3 +341,54 @@ test("two audio tracks overlap, fade, trim and match loudness", (t) => {
     run("audio", out).silence.some((s) => s.start > 1.4 && s.start < 1.6),
   );
 });
+
+test("seek and export sample identical video frames with offset, opacity and overlays", (t) => {
+  const dir = temp(t),
+    entry = join(dir, "video.tsx"),
+    out = join(dir, "out.mp4"),
+    still = join(dir, "frame.png");
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=red:s=64x64:r=10:d=0.5",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=blue:s=64x64:r=10:d=0.5",
+    "-filter_complex",
+    "[0:v][1:v]concat=n=2:v=1:a=0",
+    "-c:v",
+    "libx264",
+    join(dir, "input.mp4"),
+  ]);
+  writeFileSync(
+    entry,
+    `import {Video,Rect} from "@framert/core"
+ export default {width:64,height:64,frames:6,fps:[10,1],videos:{a:"input.mp4"},render({frame}){return <><Video frame={frame} offset={2} width={64} height={64} opacity={0.5} src="a"/><Rect width={16} height={16} fill="#00ff00"/></>}}`,
+  );
+  run("render", entry, "--out", out);
+  run("frame", entry, "--at", "3", "--out", still);
+  const rgb = (file) =>
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-pix_fmt",
+      "rgb24",
+      "-f",
+      "rawvideo",
+      "-",
+    ]);
+  const movie = rgb(out),
+    png = rgb(still),
+    stride = 64 * 64 * 3,
+    mid = (64 * 32 + 32) * 3;
+  assert.equal(movie.length, stride * 6);
+  assert.ok(movie[stride * 2 + mid] > 165 && movie[stride * 2 + mid + 2] < 20);
+  assert.ok(png[mid + 2] > 165 && png[mid + 2] < 200 && png[1] > 240);
+  assert.ok(Math.abs(movie[stride * 3 + mid + 2] - png[mid + 2]) < 8);
+});

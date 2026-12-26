@@ -5,6 +5,12 @@ use wgpu::*;
 #[derive(Clone, Debug, Deserialize, Hash, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Layer {
+    Video {
+        src: String,
+        frame: u32,
+        width: u32,
+        height: u32,
+    },
     Path {
         d: String,
         width: u32,
@@ -25,8 +31,18 @@ pub enum Layer {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-fn raster(layer: &Layer, h: &Header) -> Result<image::RgbaImage> {
+fn raster(
+    layer: &Layer,
+    h: &Header,
+    videos: &mut crate::video::Videos,
+) -> Result<image::RgbaImage> {
     match layer {
+        Layer::Video {
+            src,
+            frame,
+            width,
+            height,
+        } => videos.frame(h, src, *frame, *width, *height),
         Layer::Path {
             d,
             width,
@@ -86,9 +102,10 @@ pub fn upload(
     pipeline: &RenderPipeline,
     layer: Option<&Layer>,
     h: &Header,
+    videos: &mut crate::video::Videos,
 ) -> Result<(BindGroup, usize)> {
     let pixels = match layer {
-        Some(layer) => raster(layer, h)?,
+        Some(layer) => raster(layer, h, videos)?,
         None => image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])),
     };
     let size = Extent3d {

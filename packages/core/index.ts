@@ -11,6 +11,13 @@ export type Shape = {
       }
     | { kind: "image"; src: string }
     | {
+        kind: "video";
+        src: string;
+        frame: number;
+        width: number;
+        height: number;
+      }
+    | {
         kind: "text";
         font: string;
         text: string;
@@ -110,6 +117,7 @@ export function defineVideo(video: {
   fps: [number, number];
   frames: number;
   images?: Record<string, string>;
+  videos?: Record<string, string>;
   fonts?: Record<string, string>;
   audio?: {
     src: string;
@@ -304,4 +312,33 @@ export function captionsAt(
     .filter((c) => c.startMs * fps[0] <= t && t < c.endMs * fps[0])
     .map((c) => c.text)
     .join("\n");
+}
+
+export function Video({
+  src,
+  frame,
+  offset = 0,
+  width,
+  height,
+  ...props
+}: Omit<RectProps, "fill"> & {
+  src: string;
+  frame: number;
+  offset?: number;
+}): Shape {
+  if (
+    ![frame, offset].every((v) => Number.isSafeInteger(v) && v >= 0) ||
+    frame + offset > 1e7
+  )
+    throw Error("Invalid video frame");
+  return {
+    ...Rect({ ...props, width, height, fill: "#ffffff" }),
+    texture: {
+      kind: "video",
+      src,
+      frame: frame + offset,
+      width: Math.ceil(width),
+      height: Math.ceil(height),
+    },
+  };
 }

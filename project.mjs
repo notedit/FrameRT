@@ -43,6 +43,8 @@ export function* packets(video, start, count) {
     width,
     height,
     images: video.assets.paths.images,
+    videos: video.assets.paths.videos,
+    fps: [n, d],
     fonts: video.assets.paths.fonts,
   }) + "\n";
   for (let frame = start; frame < start + count; frame++) {
