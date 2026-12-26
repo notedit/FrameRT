@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { init, compositions, doctor, info, lint } from "./commands.mjs";
 import { measureAudio, matchGain } from "./audio.mjs";
 import { audioArgs } from "./assets.mjs";
 import { loadProject, packets } from "./project.mjs";
@@ -92,14 +93,32 @@ async function main() {
       json: { type: "boolean" },
     },
   });
+  if (cmd === "init" && file && !extra.length) return emit(await init(file));
+  if (cmd === "compositions" && !extra.length)
+    return emit(await compositions(file ?? "."));
+  if (cmd === "info") return emit(info());
+  if (cmd === "doctor") {
+    const report = doctor(binary);
+    if (!report.ok) process.exitCode = 1;
+    return emit(report);
+  }
   if (cmd === "audio" && file && !extra.length) return emit(measureAudio(file));
   if (cmd === "normalize-audio" && reference && file && !extra.length)
     return emit(matchGain(reference, file));
-  if (!["inspect", "frame", "render"].includes(cmd) || !file || extra.length)
+  if (
+    !["inspect", "lint", "frame", "render"].includes(cmd) ||
+    !file ||
+    extra.length
+  )
     throw Error(
       "Usage: framert inspect|frame|render <entry.tsx> [--at N] [--out path]",
     );
   const video = await loadProject(file);
+  if (cmd === "lint") {
+    const report = lint(video);
+    if (!report.ok) process.exitCode = 1;
+    return emit(report);
+  }
   const { width, height, fps, frames } = video;
   if (cmd === "inspect")
     return emit({

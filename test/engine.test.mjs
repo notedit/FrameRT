@@ -392,3 +392,26 @@ test("seek and export sample identical video frames with offset, opacity and ove
   assert.ok(png[mid + 2] > 165 && png[mid + 2] < 200 && png[1] > 240);
   assert.ok(Math.abs(movie[stride * 3 + mid + 2] - png[mid + 2]) < 8);
 });
+
+test("agent scaffold, environment check, discovery and frame diagnostics", (t) => {
+  const dir = temp(t);
+  const { file } = run("init", dir);
+  assert.deepEqual(run("compositions", dir).entries, [file]);
+  assert.equal(run("doctor").ok, true);
+  assert.equal(run("info").node, process.version);
+  assert.equal(run("lint", file).errors, 0);
+  run("frame", file, "--at", "4", "--out", join(dir, "check.png"));
+  writeFileSync(
+    file,
+    `import {Image} from '@framert/core'
+ export default {width:8,height:8,fps:[30,1],frames:2,render({frame}){return frame?<Image x={9} width={3} height={3} src="missing"/>:[]}}`,
+  );
+  const r = spawnSync(process.execPath, ["cli.mjs", "lint", file]);
+  assert.equal(r.status, 1);
+  const report = JSON.parse(r.stdout);
+  assert.deepEqual(
+    report.diagnostics.map((d) => d.code),
+    ["UNDECLARED_ASSET", "OFF_CANVAS"],
+  );
+  assert.equal(report.diagnostics[0].frame, 1);
+});
