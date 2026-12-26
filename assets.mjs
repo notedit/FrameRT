@@ -42,7 +42,7 @@ export async function resolveAssets(file, video) {
   return { manifest, paths };
 }
 
-export function audioArgs(video, codec = "aac") {
+export function audioArgs(video, codec = "aac", standalone = false) {
   const {
     audio = [],
     fps: [n, d],
@@ -98,7 +98,15 @@ export function audioArgs(video, codec = "aac") {
       "apad",
       "atrim=end_sample=" + samples(frames),
     );
-    filters.push("[" + (i + 1) + ":a:0]" + chain.join(",") + "[a" + i + "]");
+    filters.push(
+      "[" +
+        (i + (standalone ? 0 : 1)) +
+        ":a:0]" +
+        chain.join(",") +
+        "[a" +
+        i +
+        "]",
+    );
     inputs.push("-i", assets.paths.audio[i]);
   }
   filters.push(
@@ -111,8 +119,7 @@ export function audioArgs(video, codec = "aac") {
     ...inputs,
     "-filter_complex",
     filters.join(";"),
-    "-map",
-    "0:v:0",
+    ...(standalone ? [] : ["-map", "0:v:0"]),
     "-map",
     "[mix]",
     "-c:a",

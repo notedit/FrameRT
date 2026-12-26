@@ -15,7 +15,8 @@
     "verify": "npm run build && node scripts/verify.mjs",
     "bench": "cargo build --release --locked && node scripts/bench.mjs",
     "preview": "npm run build && node scripts/preview.mjs",
-    "encoders": "node scripts/encoders.mjs"
+    "encoders": "node scripts/encoders.mjs",
+    "studio": "npm run build && node studio/server.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

@@ -253,6 +253,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             out.write_all(&row[..h.width as usize * 4])?;
         }
         staging.unmap();
+        out.flush()?;
     }
     Ok(())
 }

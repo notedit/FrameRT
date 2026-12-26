@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>FrameRT · Preview</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #141518;
+      color: #f4f3ed;
+      font: 15px system-ui;
+      margin: 0;
+      display: grid;
+      grid-template-rows: 64px 1fr auto;
+      height: 100dvh;
+    }
+    header,
+    footer,
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    header,
+    footer {
+      padding: 0 4vw;
+      background: #202227;
+    }
+    header strong {
+      font-size: 21px;
+      letter-spacing: -1px;
+    }
+    header strong:before {
+      content: "";
+      display: inline-block;
+      background: #ff7049;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      margin-right: 9px;
+    }
+    #spec {
+      margin-left: auto;
+      color: #c6c6c9;
+    }
+    main {
+      display: grid;
+      place-items: center;
+      min-height: 0;
+      padding: 3vh 4vw;
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 92vw;
+      max-height: calc(100dvh - 248px);
+      background: black;
+      box-shadow: 0 8px 28px #0005;
+    }
+    footer {
+      padding-block: 15px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    input {
+      width: 100%;
+      accent-color: #ff7049;
+      cursor: pointer;
+      margin: 0;
+    }
+    button {
+      padding: 10px 14px;
+      border-radius: 6px;
+      border: none;
+      background: #383b42;
+      color: inherit;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #play {
+      background: #ff7049;
+      color: #191a1e;
+      min-width: 76px;
+    }
+    output {
+      margin-left: auto;
+      font: 14px monospace;
+    }
+    #status {
+      font: 12px monospace;
+      color: #ffb496;
+      white-space: pre-wrap;
+      max-height: 50px;
+      overflow: auto;
+    }
+  </style>
+  <header><strong>FrameRT</strong> Preview <span id="spec"></span></header>
+  <main><canvas></canvas></main>
+  <footer>
+    <input type="range" min="0" value="0" aria-label="Frame" />
+    <div class="controls">
+      <button id="play">Play</button
+      ><button id="back" aria-label="Previous frame">◀</button
+      ><button id="next" aria-label="Next frame">▶</button><output></output>
+    </div>
+    <div id="status">Loading…</div>
+  </footer>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      canvas = $("canvas"),
+      ctx = canvas.getContext("2d"),
+      bar = $("input"),
+      play = $("#play"),
+      audio = new Audio();
+    let meta,
+      frame = 0,
+      drawn = -1,
+      busy = false,
+      playing = false,
+      origin = 0,
+      rate = 0,
+      pending = false;
+    function notice(message) {
+      $("#status").textContent = message;
+    }
+    async function get(path) {
+      const r = await fetch(path);
+      if (!r.ok) throw Error(await r.text());
+      return r;
+    }
+    async function draw() {
+      if (busy || !meta || drawn === frame) return;
+      busy = true;
+      const i = frame,
+        m = meta,
+        started = performance.now();
+      try {
+        const response = await get("/rgba?v=" + m.version + "&i=" + i);
+        const rgba = await response.arrayBuffer();
+        if (m.version === meta.version && (playing || i === frame)) {
+          ctx.putImageData(
+            new ImageData(new Uint8ClampedArray(rgba), m.width, m.height),
+            0,
+            0,
+          );
+          drawn = i;
+          $("output").textContent =
+            i + " / " + (m.frames - 1) + " · " + (i / rate).toFixed(3) + "s";
+          if (!meta.error)
+            notice(
+              "Frame " +
+                i +
+                "  ·  " +
+                Math.round(performance.now() - started) +
+                " ms",
+            );
+        }
+      } catch (e) {
+        if (m.version === meta.version) {
+          pause();
+          notice(e.message);
+          drawn = frame;
+        }
+      } finally {
+        busy = false;
+        if (drawn !== frame) draw();
+      }
+    }
+    function pause() {
+      playing = false;
+      audio.pause();
+      play.textContent = "Play";
+    }
+    function seek(i) {
+      pause();
+      if (!meta) return;
+      frame = Math.max(0, Math.min(meta.frames - 1, i));
+      bar.value = frame;
+      draw();
+    }
+    function tick() {
+      if (!playing) return;
+      const seconds = meta.audio
+        ? audio.currentTime
+        : (performance.now() - origin) / 1000;
+      frame = Math.min(meta.frames - 1, Math.floor(seconds * rate));
+      bar.value = frame;
+      if (seconds >= meta.frames / rate || (meta.audio && audio.ended)) pause();
+      draw();
+      if (playing) requestAnimationFrame(tick);
+    }
+    play.onclick = async () => {
+      if (!meta) return;
+      if (playing) {
+        pause();
+        return;
+      }
+      if (frame === meta.frames - 1) seek(0);
+      playing = true;
+      play.textContent = "Pause";
+      origin = performance.now() - (frame * 1000) / rate;
+      if (meta.audio) {
+        try {
+          audio.currentTime = frame / rate;
+          await audio.play();
+        } catch (e) {
+          pause();
+          notice(e.message);
+          return;
+        }
+      }
+      tick();
+    };
+    bar.oninput = () => seek(Number(bar.value));
+    $("#back").onclick = () => seek(frame - 1);
+    $("#next").onclick = () => seek(frame + 1);
+    async function refresh() {
+      if (pending) return;
+      pending = true;
+      try {
+        const m = await (await get("/meta")).json();
+        if (m.version !== meta?.version) {
+          pause();
+          meta = m;
+          rate = m.fps[0] / m.fps[1];
+          bar.max = m.frames - 1;
+          canvas.width = m.width;
+          canvas.height = m.height;
+          $("#spec").textContent =
+            m.width +
+            " × " +
+            m.height +
+            " · " +
+            Number(rate.toFixed(3)) +
+            " fps";
+          if (m.audio) audio.src = "/audio?v=" + m.version;
+          drawn = -1;
+          seek(frame);
+        }
+        meta.error = m.error;
+        if (m.error) notice(m.error);
+      } catch (e) {
+        pause();
+        notice(e.message);
+      } finally {
+        pending = false;
+      }
+    }
+    refresh();
+    setInterval(refresh, 600);
+  </script>
+</html>

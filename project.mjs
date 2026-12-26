@@ -7,6 +7,7 @@ export async function loadProject(file, overrides = {}) {
   const result = await build({
     entryPoints: [file],
     bundle: true,
+    metafile: true,
     write: false,
     format: "esm",
     jsx: "automatic",
@@ -43,6 +44,7 @@ export async function loadProject(file, overrides = {}) {
   const variables = Object.freeze({ ...defaults, ...overrides });
   return {
     ...video,
+    inputs: Object.keys(result.metafile.inputs),
     variables,
     render: (ctx) => video.render({ ...ctx, variables }),
     assets: await resolveAssets(file, video),
