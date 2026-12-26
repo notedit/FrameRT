@@ -31,3 +31,37 @@ test("keyframes clamp and interpolate across uneven intervals", () => {
     ]),
   );
 });
+
+import {
+  Sequence,
+  Transition,
+  parseCaptions,
+  captionsAt,
+} from "../packages/core/index.ts";
+test("sequence local clock, transition boundaries and clipping", () => {
+  const a = Rect({ width: 100, height: 20, fill: "#000000" }),
+    b = { ...a, fill: "#ffffff" };
+  const sample = (frame) =>
+    Sequence({ frame, start: 5, duration: 3, children: (x) => ({ ...a, x }) });
+  assert.deepEqual(sample(4), []);
+  assert.equal(sample(7).x, 2);
+  assert.deepEqual(sample(8), []);
+  const p = { from: a, to: b, width: 100, height: 20 };
+  assert.equal(Transition({ ...p, progress: 1 }), b);
+  assert.equal(Transition({ ...p, progress: 0.25 })[1].clip[2], 25);
+  assert.equal(Transition({ ...p, progress: 0.25, mode: "slide" })[1].x, 75);
+});
+test("SRT and WebVTT overlap, fractional rates, exclusive end", () => {
+  const cues = parseCaptions(
+    "1\r\n00:00:00,000 --> 00:00:01,001\r\nA\r\n\r\n2\r\n00:00:00,500 --> 00:00:02,000\r\nB",
+  );
+  assert.equal(captionsAt(cues, 29, [30000, 1001]), "A\nB");
+  assert.equal(captionsAt(cues, 30, [30000, 1001]), "B");
+  assert.equal(
+    parseCaptions(
+      "WEBVTT\n\n00:01.000 --> 00:02.000 align:center\nline\ntwo",
+    )[0].text,
+    "line\ntwo",
+  );
+  assert.throws(() => parseCaptions("00:02.000 --> 00:01.000\nbad"));
+});

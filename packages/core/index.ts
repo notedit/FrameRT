@@ -210,3 +210,90 @@ export function Clip({
   }
   return intersect(children);
 }
+
+export function Sequence({
+  frame,
+  start = 0,
+  duration,
+  children,
+}: {
+  frame: number;
+  start?: number;
+  duration: number;
+  children: (localFrame: number) => Scene;
+}): Scene {
+  if (![frame, start, duration].every(Number.isSafeInteger) || duration < 1)
+    throw Error("Invalid sequence");
+  return frame >= start && frame - start < duration
+    ? children(frame - start)
+    : [];
+}
+
+export function Transition({
+  from,
+  to,
+  width,
+  height,
+  progress,
+  mode = "wipe",
+}: {
+  from: Scene;
+  to: Scene;
+  width: number;
+  height: number;
+  progress: number;
+  mode?: "wipe" | "slide";
+}): Scene {
+  if (!Number.isFinite(progress)) throw Error("Invalid progress");
+  if (progress <= 0) return from;
+  if (progress >= 1) return to;
+  const edge = Math.round(width * progress);
+  return mode === "wipe"
+    ? [from, Clip({ width: edge, height, children: to })]
+    : Clip({
+        width,
+        height,
+        children: [
+          Group({ x: -edge, children: from }),
+          Group({ x: width - edge, children: to }),
+        ],
+      });
+}
+
+export type Cue = { startMs: number; endMs: number; text: string };
+function timestamp(s: string) {
+  const m = /^(?:(\d+):)?([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(s);
+  if (!m) throw Error("Invalid caption timestamp " + s);
+  return (
+    ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 +
+    Number(m[4])
+  );
+}
+export function parseCaptions(input: string): Cue[] {
+  const blocks = input
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .split(/\n[ \t]*\n+/);
+  return blocks.flatMap((block) => {
+    if (!block || /^(WEBVTT|NOTE|REGION|STYLE)(?:\s|$)/.test(block)) return [];
+    const lines = block.split("\n");
+    if (!lines[0].includes("-->")) lines.shift();
+    const match = /^(\S+)\s+-->\s+(\S+)/.exec(lines.shift() ?? "");
+    if (!match || !lines.length) throw Error("Invalid subtitle cue");
+    const startMs = timestamp(match[1]),
+      endMs = timestamp(match[2]);
+    if (startMs >= endMs) throw Error("Invalid cue range");
+    return [{ startMs, endMs, text: lines.join("\n") }];
+  });
+}
+export function captionsAt(
+  cues: Cue[],
+  frame: number,
+  fps: readonly [number, number],
+) {
+  const t = 1000 * frame * fps[1];
+  return cues
+    .filter((c) => c.startMs * fps[0] <= t && t < c.endMs * fps[0])
+    .map((c) => c.text)
+    .join("\n");
+}
