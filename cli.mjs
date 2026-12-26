@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { resolveAssets, audioArgs } from "./assets.mjs";
-import { build } from "esbuild";
+import { audioArgs } from "./assets.mjs";
+import { loadProject, packets } from "./project.mjs";
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { pipeline } from "node:stream/promises";
@@ -10,62 +10,14 @@ import { randomUUID } from "node:crypto";
 
 const emit = (data) => console.log(JSON.stringify(data));
 const binary = fileURLToPath(
-  new URL("./target/debug/framert-render", import.meta.url),
+  new URL(
+    "./target/" +
+      (process.env.FRAMERT_PROFILE === "release" ? "release" : "debug") +
+      "/framert-render" +
+      (process.platform === "win32" ? ".exe" : ""),
+    import.meta.url,
+  ),
 );
-const valid = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
-
-async function loadProject(file) {
-  const result = await build({
-    entryPoints: [file],
-    bundle: true,
-    write: false,
-    format: "esm",
-    jsx: "automatic",
-    jsxImportSource: "@framert/core",
-    logLevel: "silent",
-    nodePaths: [fileURLToPath(new URL("./node_modules", import.meta.url))],
-  });
-  const url =
-    "data:text/javascript;base64," +
-    Buffer.from(result.outputFiles[0].contents).toString("base64");
-  const { default: video } = await import(url);
-  const { width, height, frames, fps, render } = video;
-  if (
-    !valid(width, 4096) ||
-    !valid(height, 4096) ||
-    !valid(frames, 1e7) ||
-    !Array.isArray(fps) ||
-    fps.length !== 2 ||
-    !fps.every((n) => valid(n, 1e6)) ||
-    typeof render !== "function"
-  )
-    throw Error("Invalid video metadata");
-  return { ...video, assets: await resolveAssets(file, video) };
-}
-
-function* packets(video, start, count) {
-  const {
-    width,
-    height,
-    fps: [n, d],
-  } = video;
-  yield JSON.stringify({
-    version: 1,
-    width,
-    height,
-    images: video.assets.paths.images,
-    fonts: video.assets.paths.fonts,
-  }) + "\n";
-  for (let frame = start; frame < start + count; frame++) {
-    try {
-      const scene = video.render({ frame, time: (frame * d) / n });
-      yield JSON.stringify([scene].flat(Infinity)) + "\n";
-    } catch (e) {
-      throw Error("Frame " + frame + ": " + e.message);
-    }
-  }
-}
-
 async function encode(video, at, out) {
   const { width, height, fps, frames } = video;
   const still = at !== undefined;

@@ -26,3 +26,7 @@ npm test 会执行类型检查、构建 Rust 调试版并运行端到端测试�
 - packages/core 提供 JSX 与类型。Rust 子进程接收逐行 JSON，第一行是含 version、width、height 的头部，随后每行是一帧有序矩形数组。输出为无填充的 RGBA8 字节流。协议示例见 test/engine.test.mjs。
 - src/main.rs 每帧实例化绘制并同步读回，src/rect.wgsl 处理圆角和抗锯齿。当前使用 FFmpeg 默认视频色彩转换与软件编码。尚未实现独立硬件验证、正式色彩管理、音轨、文字、3D 或实时预览。
 - PocketJS 和 ThreeRT 尚待上游接口确认。后续计划见 [技术规划](技术规划.md)。
+
+## GSAP 实验
+
+[普通对象示例](examples/gsap.tsx) 在 Node 中创建 paused 时间线，手动调用 totalTime 并关闭自主 ticker。适用于独占该 JS 进程的离线场景。乱序测试覆盖首尾和中间时间点。禁止依赖 DOM、CSSPlugin、ScrollTrigger、实时回调或共享 ticker。GSAP 3.13.0 仅作为开发依赖，由 npm 安装，源码包不包含其库文件。其 [Standard License](https://gsap.com/standard-license/) 单独适用，发布含 GSAP 的应用或工具前需核对当时的分发条款。
