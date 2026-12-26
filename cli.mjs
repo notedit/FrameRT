@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { resolveAssets } from "./assets.mjs";
+import { resolveAssets, audioArgs } from "./assets.mjs";
 import { build } from "esbuild";
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -77,6 +77,7 @@ async function encode(video, at, out) {
     fps.join("/"),
     "-i",
     "pipe:0",
+    ...(!still ? audioArgs(video) : []),
     ...(still
       ? ["-frames:v", "1", "-update", "1"]
       : [

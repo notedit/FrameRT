@@ -40,3 +40,46 @@ export async function resolveAssets(file, video) {
   }
   return { manifest, paths };
 }
+
+export function audioArgs(video) {
+  const {
+    audio = [],
+    fps: [n, d],
+    frames,
+    assets,
+  } = video;
+  if (!audio.length) return [];
+  const [{ start = 0, gain = 1, src }] = audio;
+  if (
+    audio.length !== 1 ||
+    !src.toLowerCase().endsWith(".wav") ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start >= frames ||
+    !Number.isFinite(gain) ||
+    gain < 0
+  )
+    throw Error(
+      "Expected one WAV with a valid start frame and non-negative gain",
+    );
+  const samples = (f) => Number((BigInt(f) * 48000n * BigInt(d)) / BigInt(n));
+  const filter = [
+    "aresample=48000",
+    "volume=" + gain,
+    "adelay=" + samples(start) + "S:all=1",
+    "apad",
+    "atrim=end_sample=" + samples(frames),
+  ];
+  return [
+    "-i",
+    assets.paths.audio[0],
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-af",
+    filter.join(","),
+    "-c:a",
+    "aac",
+  ];
+}

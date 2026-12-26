@@ -145,3 +145,58 @@ test("asset hashes, missing files and root boundaries", (t) => {
   scene("../");
   assert.equal(failure(), "ASSET_OUTSIDE_ROOT");
 });
+
+test("WAV resamples, starts at frame 5, and pads with silence", (t) => {
+  const dir = temp(t),
+    file = join(dir, "voice.tsx"),
+    out = join(dir, "out.mp4");
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440:sample_rate=22050:duration=0.2",
+    join(dir, "input.wav"),
+  ]);
+  writeFileSync(
+    file,
+    `export default {width:32,height:32,fps:[10,1],frames:10,audio:[{src:'input.wav',start:5,gain:0.5}],render(){return []}}`,
+  );
+  run("render", file, "--out", out);
+  const streams = JSON.parse(
+    execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-show_streams",
+      "-of",
+      "json",
+      out,
+    ]),
+  ).streams;
+  assert.equal(streams[0].nb_frames, "10");
+  assert.equal(streams[1].codec_name, "aac");
+  assert.equal(streams[1].sample_rate, "48000");
+  assert.ok(Math.abs(Number(streams[1].duration) - 1) < 0.025);
+  const pcm = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    out,
+    "-f",
+    "s16le",
+    "-",
+  ]);
+  const peak = (a, b) => {
+    let max = 0;
+    for (let i = a; i < b; i++)
+      max = Math.max(max, Math.abs(pcm.readInt16LE(i * 2)));
+    return max;
+  };
+  assert.ok(
+    peak(0, 23000) < 100 &&
+      peak(25000, 32000) > 1500 &&
+      peak(25000, 32000) < 2800 &&
+      peak(35000, 47000) < 100,
+  );
+});
