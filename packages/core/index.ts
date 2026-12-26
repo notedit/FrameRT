@@ -1,4 +1,5 @@
 export type Shape = {
+  mesh?: { width: number; height: number; vertices: number[][] };
   clip?: [number, number, number, number];
   texture?:
     | {

@@ -53,8 +53,8 @@ npm run bench -- 5
 
 - cli.mjs 使用 esbuild 打包，通过 Node 加载可信项目。项目具备当前进程权限，未提供沙箱，禁止直接运行不可信代码。
 - packages/core 提供 JSX 与类型。Rust 子进程接收逐行 JSON，第一行是含 version、width、height 的头部，随后每行是一帧有序矩形数组。输出为无填充的 RGBA8 字节流。协议示例见 test/engine.test.mjs。
-- src/main.rs 每帧实例化绘制并同步读回，src/rect.wgsl 处理圆角和抗锯齿。当前使用 FFmpeg 默认视频色彩转换与软件编码。尚未实现独立硬件验证、正式色彩管理、3D 或原生桌面时间线。
-- 当前执行路径没有使用 PocketJS 或 ThreeRT。已核实[上游版本和集成条件](PARITY.md#运行时核对)，设计目标见 [技术规划](技术规划.md)。
+- src/main.rs 每帧实例化绘制并同步读回，src/rect.wgsl 处理圆角和抗锯齿。当前使用 FFmpeg 默认视频色彩转换与软件编码。尚未实现独立硬件验证、正式色彩管理或原生桌面时间线。
+- 混合示例使用 ThreeRT 场景 API，未接入其独立渲染器或 PocketJS。已核实[上游版本和集成条件](PARITY.md#运行时核对)，设计目标见 [技术规划](技术规划.md)。
 
 ## GSAP 实验
 
@@ -104,3 +104,19 @@ jobs.json 示例放在项目根目录，路径相对于清单。每项用独立�
   {"entry":"examples/reel.tsx","out":"out/two.webm","vars":{"accent":"#81e3bc"}}
 ]
 ```
+
+## HTML UI 与 3D 同帧验证
+
+从项目根目录运行下列命令。依赖由 npm ci 安装，导出过程不需要浏览器。
+
+```sh
+npm run hybrid
+npm run studio -- examples/hybrid.tsx
+```
+
+第一条命令检查 [Split Form 示例](examples/hybrid.tsx)，导出到独立的 out/hybrid-* 目录。第二条可选，用于交互预览。27 个立方体在 4 秒内旋转、散开、重新组合。展开幅度和进度条使用同一个帧函数。示例通过 @framert/core/hybrid 暴露两个实验组件。
+
+- **Scene3D** 接收 @threert/scene 0.2.1 的 Scene、PerspectiveCamera、整数宽高和可选位置、透明度。适配器读取可见 Mesh 的三角形、顶点法线、变换和基础颜色，按 WebGPU 深度范围进行透视投影。每层在同一 wgpu 设备上拥有独立透明颜色附件与 Depth32Float 附件。2D 合成器直接采样颜色纹理，层间按声明顺序合成。每层最多 10 万个三角形，使用固定灯光。尚不处理贴图、骨骼动画、透明材质、完整 PBR 或 ThreeRT 原生光追。当前逐帧传输展开的顶点，面向小型验证场景。
+- **Html** 接收 markup 字符串和已声明的 font ID。htmlparser2 解析 div、section、h1、p、span，将其展开为原生 Rect 和 Text。只支持 style 属性，定位相对父元素左上角，尺寸使用 px。可用 position:absolute、left、top、width、height、background、border-radius、color、font-size、opacity。颜色使用 #RRGGBB。透明度逐元素相乘。文字用显式坐标排布，建议一个元素只放一段文字。不执行脚本，不提供浏览器 DOM、外部 CSS、自动排版或完整 HTML 兼容性。
+
+验证脚本解码并核对 120 帧 H.264、1280×720、30 fps。以 60、0、119、30 的顺序单独渲染 PNG，比对视频同帧模型和面板区域的平均通道绝对误差（8 位值分别小于 6 和 8），并检查展开条宽度。npm test 另用有重叠的网格检查深度与提交顺序无关、透明区域、半透明 UI 混合、尺寸变化和乱序重放。

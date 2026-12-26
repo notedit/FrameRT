@@ -1,4 +1,5 @@
 mod layers;
+mod mesh;
 mod video;
 use layers::Layer;
 use serde::Deserialize;
@@ -24,6 +25,7 @@ struct Header {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rect {
+    mesh: Option<mesh::Mesh>,
     texture: Option<Layer>,
     clip: Option<[f32; 4]>,
     x: f32,
@@ -145,17 +147,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         multisample: Default::default(),
         multiview: None,
     });
+    let mut mesh_pipeline = None;
     let mut videos = video::Videos::default();
     let mut cache: HashMap<Option<Layer>, (BindGroup, usize)> = HashMap::new();
     let mut bytes = 0usize;
     let mut out = io::stdout().lock();
     for line in lines {
-        let rects: Vec<Rect> = serde_json::from_str(&line?)?;
+        let mut rects: Vec<Rect> = serde_json::from_str(&line?)?;
         if rects.len() > 100000 {
             return Err("node limit".into());
         }
         cache.retain(|key, cost| {
-            if matches!(key, Some(Layer::Video { .. })) {
+            if matches!(key, Some(Layer::Video { .. } | Layer::Surface(_))) {
                 bytes -= cost.1;
                 false
             } else {
@@ -166,6 +169,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if bytes > 128 << 20 || cache.len() > 512 {
             cache.clear();
             bytes = 0;
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        // Render each 3D subtree into transparent color with its own depth buffer.
+        // The ordered UI pass samples it directly in the same command buffer.
+        for (index, rect) in rects.iter_mut().enumerate() {
+            if let Some(mesh) = rect.mesh.take() {
+                if rect.texture.is_some() {
+                    return Err("ambiguous layer".into());
+                }
+                let cost = mesh.validate()?;
+                bytes += cost;
+                if bytes > 512 << 20 {
+                    return Err("texture budget exceeded".into());
+                }
+                let p = mesh_pipeline.get_or_insert_with(|| mesh::pipeline(&device));
+                let surface = mesh.draw(&device, &mut encoder, p);
+                rect.texture = Some(Layer::Surface(index));
+                cache.insert(
+                    rect.texture.clone(),
+                    (layers::bind(&device, &pipeline, &surface), cost),
+                );
+            }
         }
         let mut batches: Vec<(Option<Layer>, [u32; 4], std::ops::Range<u32>)> = Vec::new();
         for (index, rect) in rects.iter().enumerate() {
@@ -203,7 +228,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .into_iter()
             .map(|r| instance(r, &h))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut encoder = device.create_command_encoder(&Default::default());
+
         {
             let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: None,

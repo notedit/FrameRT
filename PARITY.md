@@ -27,7 +27,7 @@
 
 ## 运行时核对
 
-当前代码由 esbuild 打包 TSX，Node.js 执行帧函数，Rust 用 wgpu 0.19 创建离屏目标。FFmpeg 解码素材、混音及编码。预览页面只负责交互和显示。尚未集成以下两个上游。
+当前代码由 esbuild 打包 TSX，Node.js 执行帧函数，Rust 用 wgpu 0.19 创建离屏目标。FFmpeg 解码素材、混音及编码。预览页面只负责交互和显示。混合示例已使用 @threert/scene 的场景树、相机和几何数据，通过 FrameRT 自有 wgpu 通道绘制。PocketJS 和 ThreeRT 原生渲染后端仍待接入。
 
 - [PocketJS](https://github.com/pocket-nexus/pocketjs/tree/cc2d9b47ba9893191640c296d901d08551b863b9) 为 MIT 许可的 UI 运行时。[pocket-guest-rquickjs 0.18.0](https://docs.rs/pocket-guest-rquickjs/0.18.0/pocket_guest_rquickjs/) 提供 RquickjsGuest 和 Guest 生命周期，最低 Rust 1.93。FrameRT 当前测试工具链为 1.88。接入实验需在隔离工具链上验证帧函数绑定、超时和顺序一致性，见 [#8](https://github.com/notedit/FrameRT/issues/8)。
 - [ThreeRT](https://github.com/meshy-dev/ThreeRT/tree/7d5a8ed1ebefab6d7986550204d2d4bed346f0ba) 为 MIT 许可的原生运行时。其 README 链接上述 PocketJS。@threert/scene 0.2.1 提供场景 API。[GPU 层](https://github.com/meshy-dev/ThreeRT/blob/7d5a8ed1ebefab6d7986550204d2d4bed346f0ba/gpu/README.md) 要求共同使用的资源属于同一设备，上游主线采用 wgpu 31，与 FrameRT 当前版本的 Rust 纹理类型不兼容。需先验证统一设备、队列和离屏纹理生命周期，见 [#9](https://github.com/notedit/FrameRT/issues/9)。

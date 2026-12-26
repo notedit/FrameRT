@@ -5,6 +5,8 @@ use wgpu::*;
 #[derive(Clone, Debug, Deserialize, Hash, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Layer {
+    #[serde(skip)]
+    Surface(usize),
     Video {
         src: String,
         frame: u32,
@@ -37,6 +39,7 @@ fn raster(
     videos: &mut crate::video::Videos,
 ) -> Result<image::RgbaImage> {
     match layer {
+        Layer::Surface(_) => Err("missing mesh surface".into()),
         Layer::Video {
             src,
             frame,
@@ -134,28 +137,29 @@ pub fn upload(
         size,
     );
     let view = texture.create_view(&Default::default());
+    Ok((bind(device, pipeline, &view), pixels.len()))
+}
+
+pub fn bind(device: &Device, pipeline: &RenderPipeline, view: &TextureView) -> BindGroup {
     let sampler = device.create_sampler(&SamplerDescriptor {
         mag_filter: FilterMode::Linear,
         min_filter: FilterMode::Linear,
         ..Default::default()
     });
-    Ok((
-        device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(&view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Sampler(&sampler),
-                },
-            ],
-        }),
-        pixels.len(),
-    ))
+    device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::TextureView(view),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::Sampler(&sampler),
+            },
+        ],
+    })
 }
 
 fn text_layer(
