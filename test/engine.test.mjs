@@ -248,3 +248,23 @@ test("image scaling, opacity and ordered batches", (t) => {
   assert.ok(Math.abs(rgb(90, 40)[0] - 188) <= 1);
   assert.deepEqual(rgb(102, 40), [0, 0, 0]);
 });
+
+test("project font draws bilingual lines relative to baseline", (t) => {
+  const dir = temp(t);
+  writeFileSync(
+    join(dir, "demo.otf"),
+    readFileSync("examples/assets/demo.otf"),
+  );
+  const rgb = renderPixels(
+    dir,
+    '<RT.Text font="demo" size={20} y={24} fill="#ff0000">{"你好\\nFrameRT"}</RT.Text>',
+    'fonts:{demo:"demo.otf"},',
+  );
+  for (const y of [7, 32]) {
+    const pixels = Array.from({ length: 16 * 48 }, (_, i) =>
+      rgb(i % 48, y + Math.floor(i / 48)),
+    );
+    assert.ok(pixels.filter(([r, g]) => r > 120 && g === 0).length > 50);
+  }
+  assert.deepEqual(rgb(5, 1), [0, 0, 0]);
+});

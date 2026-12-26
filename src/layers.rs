@@ -5,12 +5,28 @@ use wgpu::*;
 #[derive(Clone, Debug, Deserialize, Hash, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Layer {
-    Image { src: String },
+    Image {
+        src: String,
+    },
+    Text {
+        font: String,
+        text: String,
+        size: u32,
+        width: u32,
+        height: u32,
+    },
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn raster(layer: &Layer, h: &Header) -> Result<image::RgbaImage> {
     match layer {
+        Layer::Text {
+            font,
+            text,
+            size,
+            width,
+            height,
+        } => text_layer(h, font, text, *size, *width, *height),
         Layer::Image { src } => {
             let path = h
                 .images
@@ -84,4 +100,42 @@ pub fn upload(
         }),
         pixels.len(),
     ))
+}
+
+fn text_layer(
+    h: &Header,
+    font: &str,
+    text: &str,
+    size: u32,
+    width: u32,
+    height: u32,
+) -> Result<image::RgbaImage> {
+    if !(1..=512).contains(&size) || !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+        return Err("invalid text dimensions".into());
+    }
+    let path = h
+        .fonts
+        .get(font)
+        .ok_or_else(|| format!("undeclared font {font}"))?;
+    let face = fontdue::Font::from_bytes(std::fs::read(path)?, fontdue::FontSettings::default())?;
+    let mut bitmap = image::RgbaImage::from_pixel(width, height, image::Rgba([255, 255, 255, 0]));
+    for (i, line) in text.split('\n').enumerate() {
+        let mut pen = 0f32;
+        let baseline = size as i32 + i as i32 * (size * 5 / 4) as i32;
+        for ch in line.chars() {
+            if !face.has_glyph(ch) {
+                return Err(format!("missing glyph {ch} in {font}").into());
+            }
+            let (m, alpha) = face.rasterize(ch, size as f32);
+            for (offset, a) in alpha.into_iter().enumerate() {
+                let x = pen.round() as i32 + m.xmin + (offset % m.width) as i32;
+                let y = baseline - m.ymin - m.height as i32 + (offset / m.width) as i32;
+                if let Some(pixel) = bitmap.get_pixel_mut_checked(x as u32, y as u32) {
+                    pixel[3] = pixel[3].max(a)
+                }
+            }
+            pen += m.advance_width;
+        }
+    }
+    Ok(bitmap)
 }

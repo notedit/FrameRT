@@ -1,5 +1,14 @@
 export type Shape = {
-  texture?: { kind: "image"; src: string };
+  texture?:
+    | { kind: "image"; src: string }
+    | {
+        kind: "text";
+        font: string;
+        text: string;
+        size: number;
+        width: number;
+        height: number;
+      };
   x: number;
   y: number;
   width: number;
@@ -106,5 +115,36 @@ export function Image({
   return {
     ...Rect({ ...props, fill: "#ffffff" }),
     texture: { kind: "image", src },
+  };
+}
+
+export function Text({
+  children,
+  font,
+  size,
+  width = Math.ceil(
+    Math.max(
+      ...children.split("\n").map((line) => Array.from(line).length),
+      1,
+    ) * size,
+  ),
+  x = 0,
+  y = size,
+  fill = "#ffffff",
+  opacity = 1,
+}: {
+  children: string;
+  font: string;
+  size: number;
+  width?: number;
+  x?: number;
+  y?: number;
+  fill?: string;
+  opacity?: number;
+}): Shape {
+  const height = Math.ceil(children.split("\n").length * size * 1.25) + 2;
+  return {
+    ...Rect({ x, y: y - size, width, height, fill, opacity }),
+    texture: { kind: "text", text: children, font, size, width, height },
   };
 }

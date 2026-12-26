@@ -10,6 +10,8 @@ use wgpu::{util::DeviceExt, *};
 struct Header {
     #[serde(default)]
     images: HashMap<String, String>,
+    #[serde(default)]
+    fonts: HashMap<String, String>,
     version: u32,
     width: u32,
     height: u32,
