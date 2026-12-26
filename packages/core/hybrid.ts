@@ -8,6 +8,15 @@ import {
   type PerspectiveCamera,
 } from "@threert/scene";
 import { Rect, Text, type Shape, type Scene } from "./index";
+export {
+  PathScene3D,
+  PMREMGenerator,
+  ThreeRTSkyAtmosphere,
+  ThreeRTVolume,
+  attachMaterialFunction,
+  resetPathScenes,
+  type PathScene3DProps,
+} from "./threert";
 
 type Viewport = {
   scene: World;

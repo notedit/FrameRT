@@ -1,5 +1,7 @@
 mod layers;
 mod mesh;
+mod text;
+mod threert;
 mod video;
 use layers::Layer;
 use serde::Deserialize;
@@ -18,6 +20,12 @@ struct Header {
     images: HashMap<String, String>,
     #[serde(default)]
     fonts: HashMap<String, String>,
+    #[serde(default)]
+    assets_dir: Option<String>,
+    #[serde(default)]
+    presets_dir: Option<String>,
+    #[serde(default)]
+    threert: bool,
     version: u32,
     width: u32,
     height: u32,
@@ -25,6 +33,8 @@ struct Header {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rect {
+    #[serde(default)]
+    path_scene: Option<threert::PathScene>,
     mesh: Option<mesh::Mesh>,
     texture: Option<Layer>,
     clip: Option<[f32; 4]>,
@@ -83,16 +93,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if h.version != 1 || !(1..=4096).contains(&h.width) || !(1..=4096).contains(&h.height) {
         return Err("invalid header".into());
     }
-    let gpu = Instance::default();
-    let adapter =
-        pollster::block_on(gpu.request_adapter(&Default::default())).ok_or("no wgpu adapter")?;
-    let info = adapter.get_info();
-    eprintln!(
-        "wgpu: {} {:?} {:?}",
-        info.name, info.backend, info.device_type
+    let (device, queue, threert_gpu) = if h.threert {
+        let g = threert_render::gpu::Gpu::new()?;
+        eprintln!(
+            "wgpu: {} {:?} {:?} (ThreeRT hwrt={})",
+            g.adapter_info.name, g.adapter_info.backend, g.adapter_info.device_type, g.hwrt
+        );
+        let device = g.device.clone();
+        let queue = g.queue.clone();
+        (device, queue, Some(g))
+    } else {
+        let gpu = Instance::new(InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(gpu.request_adapter(&Default::default()))?;
+        let info = adapter.get_info();
+        eprintln!(
+            "wgpu: {} {:?} {:?}",
+            info.name, info.backend, info.device_type
+        );
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))?;
+        (device, queue, None)
+    };
+    let mut threert = threert::Runtime::new(
+        threert_gpu,
+        h.assets_dir.clone(),
+        h.presets_dir.clone(),
     );
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&DeviceDescriptor::default(), None))?;
     let size = Extent3d {
         width: h.width,
         height: h.height,
@@ -108,6 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         format,
         usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
     let stride = (h.width * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -117,18 +144,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
+    let sampler = device.create_sampler(&SamplerDescriptor {
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        ..Default::default()
+    });
     let shader = device.create_shader_module(include_wgsl!("rect.wgsl"));
     let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
         label: None,
         layout: None,
         vertex: VertexState {
             module: &shader,
-            entry_point: "vs",
-            buffers: &[VertexBufferLayout {
+            entry_point: Some("vs"),
+            buffers: &[Some(VertexBufferLayout {
                 array_stride: 48,
                 step_mode: VertexStepMode::Instance,
                 attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
-            }],
+            })],
+            compilation_options: Default::default(),
         },
         primitive: PrimitiveState {
             topology: PrimitiveTopology::TriangleStrip,
@@ -136,19 +169,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         fragment: Some(FragmentState {
             module: &shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             targets: &[Some(ColorTargetState {
                 format,
                 blend: Some(BlendState::ALPHA_BLENDING),
                 write_mask: ColorWrites::ALL,
             })],
+            compilation_options: Default::default(),
         }),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     });
     let mut mesh_pipeline = None;
     let mut videos = video::Videos::default();
+    let mut text_engine = text::TextEngine::default();
     let mut cache: HashMap<Option<Layer>, (BindGroup, usize)> = HashMap::new();
     let mut bytes = 0usize;
     let mut out = io::stdout().lock();
@@ -170,6 +206,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cache.clear();
             bytes = 0;
         }
+        // Run native ThreeRT hardware path-traced passes first so their GPU work
+        // completes on the shared queue before FrameRT's 2D compositor samples them.
+        for (index, rect) in rects.iter_mut().enumerate() {
+            if let Some(path_scene) = rect.path_scene.take() {
+                if rect.mesh.is_some() || rect.texture.is_some() {
+                    return Err("ambiguous layer".into());
+                }
+                let (surface, cost) = threert.render_layer(&device, &queue, path_scene)?;
+                bytes += cost;
+                if bytes > 512 << 20 {
+                    return Err("texture budget exceeded".into());
+                }
+                rect.texture = Some(Layer::Surface(index));
+                cache.insert(
+                    rect.texture.clone(),
+                    (layers::bind(&device, &pipeline, &sampler, &surface), cost),
+                );
+            }
+        }
         let mut encoder = device.create_command_encoder(&Default::default());
         // Render each 3D subtree into transparent color with its own depth buffer.
         // The ordered UI pass samples it directly in the same command buffer.
@@ -188,7 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 rect.texture = Some(Layer::Surface(index));
                 cache.insert(
                     rect.texture.clone(),
-                    (layers::bind(&device, &pipeline, &surface), cost),
+                    (layers::bind(&device, &pipeline, &sampler, &surface), cost),
                 );
             }
         }
@@ -214,8 +269,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             if !cache.contains_key(key) {
-                let (bind, cost) =
-                    layers::upload(&device, &queue, &pipeline, key.as_ref(), &h, &mut videos)?;
+                let (bind, cost) = layers::upload(
+                    &device,
+                    &queue,
+                    &pipeline,
+                    &sampler,
+                    key.as_ref(),
+                    &h,
+                    &mut videos,
+                    &mut text_engine,
+                )?;
                 bytes += cost;
                 if bytes > 512 << 20 {
                     return Err("texture budget exceeded".into());
@@ -238,6 +301,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
@@ -258,9 +322,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
-            ImageCopyBuffer {
+            TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: ImageDataLayout {
+                layout: TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(stride),
                     rows_per_image: None,
@@ -272,9 +336,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(MapMode::Read, move |r| tx.send(r).unwrap());
-        device.poll(Maintain::Wait);
+        let _ = device.poll(PollType::wait_indefinitely());
         rx.recv()??;
-        for row in slice.get_mapped_range().chunks_exact(stride as usize) {
+        for row in slice.get_mapped_range()?.chunks_exact(stride as usize) {
             out.write_all(&row[..h.width as usize * 4])?;
         }
         staging.unmap();

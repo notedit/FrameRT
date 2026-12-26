@@ -1,4 +1,7 @@
+import type { PathScenePayload } from "./threert";
+
 export type Shape = {
+  path_scene?: PathScenePayload;
   mesh?: { width: number; height: number; vertices: number[][] };
   clip?: [number, number, number, number];
   texture?:
@@ -25,6 +28,9 @@ export type Shape = {
         size: number;
         width: number;
         height: number;
+        align?: "left" | "center" | "right";
+        line_height?: number;
+        wrap?: boolean;
       };
   x: number;
   y: number;
@@ -164,32 +170,82 @@ export function Image({
 
 export function Text({
   children,
-  font,
+  font = "sans-serif",
   size,
-  width = Math.ceil(
-    Math.max(
-      ...children.split("\n").map((line) => Array.from(line).length),
-      1,
-    ) * size,
-  ),
+  width,
+  height,
+  align = "left",
+  lineHeight,
+  wrap,
   x = 0,
   y = size,
   fill = "#ffffff",
   opacity = 1,
 }: {
-  children: string;
-  font: string;
+  children: string | number | readonly (string | number)[];
+  font?: string;
   size: number;
   width?: number;
+  height?: number;
+  align?: "left" | "center" | "right";
+  lineHeight?: number;
+  wrap?: boolean;
   x?: number;
   y?: number;
   fill?: string;
   opacity?: number;
 }): Shape {
-  const height = Math.ceil(children.split("\n").length * size * 1.25) + 2;
+  const text = Array.isArray(children)
+    ? children.map(String).join("")
+    : String(children);
+  const lines = text.split("\n");
+  const maxLineChars = Math.max(
+    ...lines.map((line) => Array.from(line).length),
+    1,
+  );
+  const explicitWidth = width !== undefined;
+  const resolvedWidth = Math.max(
+    1,
+    Math.ceil(explicitWidth ? width : maxLineChars * size),
+  );
+  const resolvedWrap = wrap ?? explicitWidth;
+  const resolvedLineHeight = Math.max(
+    1,
+    Math.round(lineHeight ?? size * 1.25),
+  );
+  let estimatedLines = lines.length;
+  if (resolvedWrap && explicitWidth) {
+    estimatedLines = lines.reduce((sum, line) => {
+      const len = Math.max(1, Array.from(line).length);
+      return sum + Math.max(1, Math.ceil((len * size) / resolvedWidth));
+    }, 0);
+  }
+  const resolvedHeight = Math.max(
+    1,
+    Math.ceil(
+      height ?? estimatedLines * resolvedLineHeight + Math.ceil(size * 0.35),
+    ),
+  );
   return {
-    ...Rect({ x, y: y - size, width, height, fill, opacity }),
-    texture: { kind: "text", text: children, font, size, width, height },
+    ...Rect({
+      x,
+      y: y - size,
+      width: resolvedWidth,
+      height: resolvedHeight,
+      fill,
+      opacity,
+    }),
+    texture: {
+      kind: "text",
+      text,
+      font,
+      size,
+      width: resolvedWidth,
+      height: resolvedHeight,
+      align,
+      line_height: resolvedLineHeight,
+      wrap: resolvedWrap,
+    },
   };
 }
 export function Path({

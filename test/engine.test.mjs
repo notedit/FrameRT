@@ -232,6 +232,8 @@ test("image scaling, opacity and ordered batches", (t) => {
     "lavfi",
     "-i",
     "color=white:s=8x8",
+    "-vf",
+    "format=rgb24,lutrgb=r=255:g=255:b=255",
     "-frames:v",
     "1",
     join(dir, "tile.png"),

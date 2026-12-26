@@ -19,28 +19,31 @@ pub fn pipeline(device: &Device) -> RenderPipeline {
         layout: None,
         vertex: VertexState {
             module: &shader,
-            entry_point: "vs",
-            buffers: &[VertexBufferLayout {
+            entry_point: Some("vs"),
+            buffers: &[Some(VertexBufferLayout {
                 array_stride: 40,
                 step_mode: VertexStepMode::Vertex,
                 attributes: &vertex_attr_array![0=>Float32x4,1=>Float32x3,2=>Float32x3],
-            }],
+            })],
+            compilation_options: Default::default(),
         },
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: true,
-            depth_compare: CompareFunction::Less,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(CompareFunction::Less),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: Default::default(),
         fragment: Some(FragmentState {
             module: &shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             targets: &[Some(COLOR.into())],
+            compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -77,6 +80,7 @@ impl Mesh {
                     format,
                     usage: TextureUsages::RENDER_ATTACHMENT | usage,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 })
                 .create_view(&Default::default())
         };
@@ -91,6 +95,7 @@ impl Mesh {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &color,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::TRANSPARENT),

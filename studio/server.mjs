@@ -1,19 +1,27 @@
 import { createServer } from "node:http";
 import { execFile, spawn } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readFile, stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { loadProject, packets } from "../project.mjs";
+import { loadProject, headerPacket, framePacket } from "../project.mjs";
 import { audioArgs } from "../assets.mjs";
 
 const page = await readFile(new URL("index.html", import.meta.url));
-const binary = fileURLToPath(
-  new URL(
-    "../target/debug/framert-render" +
-      (process.platform === "win32" ? ".exe" : ""),
-    import.meta.url,
-  ),
-);
+function resolveBinary() {
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const binOf = (profile) =>
+    fileURLToPath(
+      new URL("../target/" + profile + "/framert-render" + exe, import.meta.url),
+    );
+  if (process.env.FRAMERT_PROFILE) return binOf(process.env.FRAMERT_PROFILE);
+  const rel = binOf("release");
+  const dbg = binOf("debug");
+  if (existsSync(rel) && (!existsSync(dbg) || statSync(rel).mtimeMs >= statSync(dbg).mtimeMs))
+    return rel;
+  return dbg;
+}
+const binary = resolveBinary();
 function session(video) {
   const child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"] });
   const chunks = child.stdout[Symbol.asyncIterator]();
@@ -21,9 +29,9 @@ function session(video) {
   child.on("error", () => child.stdout.destroy());
   const bytes = video.width * video.height * 4;
   let tail = Promise.resolve();
-  child.stdin.write(packets(video, 0, 0).next().value);
+  child.stdin.write(headerPacket(video));
   async function draw(frame) {
-    const [, line] = packets(video, frame, 1);
+    const line = framePacket(video, frame);
     child.stdin.write(line);
     const rgba = Buffer.allocUnsafe(bytes);
     for (let pos = 0; pos < bytes; ) {

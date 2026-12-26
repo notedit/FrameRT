@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./hybrid": "./hybrid.ts",
+    "./threert": "./threert.ts",
     "./jsx-runtime": "./jsx-runtime.ts"
   }
 }

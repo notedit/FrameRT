@@ -1,17 +1,38 @@
 [package]
 name = "framert-render"
-version = "0.0.1"
+version = "0.2.0"
 edition = "2021"
 
 [dependencies]
-wgpu = "0.19"
-pollster = "0.3"
-serde = {version="1", features=["derive"]}
+wgpu = "31"
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 bytemuck = "1"
+base64 = "0.23"
 image = { version = "0.25.6", default-features = false, features = ["png", "jpeg"] }
-fontdue = "0.9"
+cosmic-text = "0.19"
 resvg = { version = "0.45", default-features = false }
+threert-render = { path = "third_party/ThreeRT/renderer", default-features = false }
 
 [profile.dev]
 debug = 0
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.wgpu-core]
+opt-level = 2
+debug-assertions = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[patch.crates-io]
+glamx = { path = "third_party/ThreeRT/renderer/third_party/glamx" }
+parry3d = { path = "third_party/ThreeRT/renderer/third_party/parry3d" }
+wgpu = { path = "third_party/ThreeRT/renderer/third_party/wgpu" }
+wgpu-core = { path = "third_party/ThreeRT/renderer/third_party/wgpu-core" }
+wgpu-hal = { path = "third_party/ThreeRT/renderer/third_party/wgpu-hal" }

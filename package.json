@@ -6,21 +6,26 @@
     "packages/*"
   ],
   "bin": {
-    "framert": "cli.mjs"
+    "framert": "cli.mjs",
+    "framert-mcp": "mcp/server.mjs"
   },
   "scripts": {
+    "setup:threert": "node scripts/setup-threert.mjs",
     "build": "tsc --noEmit && cargo build --locked",
-    "test": "npm run build && node --test",
+    "test": "npm run build && node --experimental-strip-types --test test/*.test.mjs",
     "demo": "node cli.mjs render examples/intro.tsx --out out/intro.mp4",
     "verify": "npm run build && node scripts/verify.mjs",
     "bench": "cargo build --release --locked && node scripts/bench.mjs",
     "preview": "npm run build && node scripts/preview.mjs",
     "encoders": "node scripts/encoders.mjs",
     "studio": "npm run build && node studio/server.mjs",
+    "mcp": "node mcp/server.mjs",
     "reel": "npm run build && node scripts/reel.mjs",
-    "hybrid": "npm run build && node scripts/hybrid.mjs"
+    "hybrid": "npm run build && node scripts/hybrid.mjs",
+    "astra": "npm run build && node scripts/astra.mjs"
   },
   "devDependencies": {
+    "@types/three": "^0.188.0",
     "esbuild": "0.25.12",
     "gsap": "3.13.0",
     "prettier": "3.6.2",
@@ -28,6 +33,7 @@
   },
   "dependencies": {
     "@threert/scene": "0.2.1",
-    "htmlparser2": "10.0.0"
+    "htmlparser2": "10.0.0",
+    "three": "^0.188.0"
   }
 }

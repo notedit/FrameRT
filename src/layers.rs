@@ -2,6 +2,10 @@ use super::Header;
 use serde::Deserialize;
 use wgpu::*;
 
+fn default_align() -> String {
+    "left".into()
+}
+
 #[derive(Clone, Debug, Deserialize, Hash, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Layer {
@@ -29,6 +33,12 @@ pub enum Layer {
         size: u32,
         width: u32,
         height: u32,
+        #[serde(default = "default_align")]
+        align: String,
+        #[serde(default)]
+        line_height: Option<u32>,
+        #[serde(default)]
+        wrap: bool,
     },
 }
 
@@ -37,6 +47,7 @@ fn raster(
     layer: &Layer,
     h: &Header,
     videos: &mut crate::video::Videos,
+    text_engine: &mut crate::text::TextEngine,
 ) -> Result<image::RgbaImage> {
     match layer {
         Layer::Surface(_) => Err("missing mesh surface".into()),
@@ -84,7 +95,20 @@ fn raster(
             size,
             width,
             height,
-        } => text_layer(h, font, text, *size, *width, *height),
+            align,
+            line_height,
+            wrap,
+        } => text_engine.rasterize(
+            &h.fonts,
+            font,
+            text,
+            *size,
+            *width,
+            *height,
+            align,
+            *line_height,
+            *wrap,
+        ),
         Layer::Image { src } => {
             let path = h
                 .images
@@ -103,12 +127,14 @@ pub fn upload(
     device: &Device,
     queue: &Queue,
     pipeline: &RenderPipeline,
+    sampler: &Sampler,
     layer: Option<&Layer>,
     h: &Header,
     videos: &mut crate::video::Videos,
+    text_engine: &mut crate::text::TextEngine,
 ) -> Result<(BindGroup, usize)> {
     let pixels = match layer {
-        Some(layer) => raster(layer, h, videos)?,
+        Some(layer) => raster(layer, h, videos, text_engine)?,
         None => image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])),
     };
     let size = Extent3d {
@@ -125,11 +151,12 @@ pub fn upload(
         format: TextureFormat::Rgba8UnormSrgb,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         texture.as_image_copy(),
         &pixels,
-        ImageDataLayout {
+        TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(size.width * 4),
             rows_per_image: None,
@@ -137,15 +164,15 @@ pub fn upload(
         size,
     );
     let view = texture.create_view(&Default::default());
-    Ok((bind(device, pipeline, &view), pixels.len()))
+    Ok((bind(device, pipeline, sampler, &view), pixels.len()))
 }
 
-pub fn bind(device: &Device, pipeline: &RenderPipeline, view: &TextureView) -> BindGroup {
-    let sampler = device.create_sampler(&SamplerDescriptor {
-        mag_filter: FilterMode::Linear,
-        min_filter: FilterMode::Linear,
-        ..Default::default()
-    });
+pub fn bind(
+    device: &Device,
+    pipeline: &RenderPipeline,
+    sampler: &Sampler,
+    view: &TextureView,
+) -> BindGroup {
     device.create_bind_group(&BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
@@ -156,46 +183,8 @@ pub fn bind(device: &Device, pipeline: &RenderPipeline, view: &TextureView) -> B
             },
             BindGroupEntry {
                 binding: 1,
-                resource: BindingResource::Sampler(&sampler),
+                resource: BindingResource::Sampler(sampler),
             },
         ],
     })
-}
-
-fn text_layer(
-    h: &Header,
-    font: &str,
-    text: &str,
-    size: u32,
-    width: u32,
-    height: u32,
-) -> Result<image::RgbaImage> {
-    if !(1..=512).contains(&size) || !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
-        return Err("invalid text dimensions".into());
-    }
-    let path = h
-        .fonts
-        .get(font)
-        .ok_or_else(|| format!("undeclared font {font}"))?;
-    let face = fontdue::Font::from_bytes(std::fs::read(path)?, fontdue::FontSettings::default())?;
-    let mut bitmap = image::RgbaImage::from_pixel(width, height, image::Rgba([255, 255, 255, 0]));
-    for (i, line) in text.split('\n').enumerate() {
-        let mut pen = 0f32;
-        let baseline = size as i32 + i as i32 * (size * 5 / 4) as i32;
-        for ch in line.chars() {
-            if !face.has_glyph(ch) {
-                return Err(format!("missing glyph {ch} in {font}").into());
-            }
-            let (m, alpha) = face.rasterize(ch, size as f32);
-            for (offset, a) in alpha.into_iter().enumerate() {
-                let x = pen.round() as i32 + m.xmin + (offset % m.width) as i32;
-                let y = baseline - m.ymin - m.height as i32 + (offset / m.width) as i32;
-                if let Some(pixel) = bitmap.get_pixel_mut_checked(x as u32, y as u32) {
-                    pixel[3] = pixel[3].max(a)
-                }
-            }
-            pen += m.advance_width;
-        }
-    }
-    Ok(bitmap)
 }
