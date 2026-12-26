@@ -22,8 +22,56 @@ export function Rect({
   return { x, y, width, height, fill, radius, opacity };
 }
 
-export function Group({ children }: { children?: Scene }): Scene {
-  return children ?? [];
+export function Group({
+  children,
+  x = 0,
+  y = 0,
+  scale = 1,
+}: {
+  children?: Scene;
+  x?: number;
+  y?: number;
+  scale?: number;
+}): Scene {
+  if (![x, y, scale].every(Number.isFinite) || scale < 0)
+    throw Error("Invalid transform");
+  if (!children || scale === 0) return [];
+  if (!x && !y && scale === 1) return children;
+  function transform(node: Scene): Scene {
+    return Array.isArray(node)
+      ? node.map(transform)
+      : {
+          ...node,
+          x: x + node.x * scale,
+          y: y + node.y * scale,
+          width: node.width * scale,
+          height: node.height * scale,
+          radius: node.radius * scale,
+        };
+  }
+  return transform(children);
+}
+export function keyframes(
+  frame: number,
+  points: readonly (readonly [number, number])[],
+) {
+  if (
+    !Number.isFinite(frame) ||
+    !points.length ||
+    points.some(
+      ([f, v], i) =>
+        !Number.isFinite(f) ||
+        !Number.isFinite(v) ||
+        (i > 0 && points[i - 1][0] >= f),
+    )
+  )
+    throw Error("Expected increasing keyframes");
+  const end = points.findIndex(([f]) => frame <= f);
+  if (end < 0) return points[points.length - 1][1];
+  if (end === 0) return points[0][1];
+  const [f, a] = points[end - 1],
+    [g, b] = points[end];
+  return tween(frame, [f, g], [a, b]);
 }
 
 export function defineVideo(video: {
