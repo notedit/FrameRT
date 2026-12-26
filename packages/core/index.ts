@@ -111,7 +111,15 @@ export function defineVideo(video: {
   frames: number;
   images?: Record<string, string>;
   fonts?: Record<string, string>;
-  audio?: { src: string; start?: number; gain?: number }[];
+  audio?: {
+    src: string;
+    start?: number;
+    offset?: number;
+    duration?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    gain?: number;
+  }[];
   render(context: { frame: number; time: number }): Scene;
 }) {
   return video;

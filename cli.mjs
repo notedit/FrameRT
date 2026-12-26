@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { measureAudio, matchGain } from "./audio.mjs";
 import { audioArgs } from "./assets.mjs";
 import { loadProject, packets } from "./project.mjs";
 import { spawn } from "node:child_process";
@@ -81,15 +82,19 @@ async function encode(video, at, out) {
 async function main() {
   const {
     positionals: [cmd, file, ...extra],
-    values: { out, at },
+    values: { out, at, reference },
   } = parseArgs({
     allowPositionals: true,
     options: {
+      reference: { type: "string" },
       out: { type: "string" },
       at: { type: "string" },
       json: { type: "boolean" },
     },
   });
+  if (cmd === "audio" && file && !extra.length) return emit(measureAudio(file));
+  if (cmd === "normalize-audio" && reference && file && !extra.length)
+    return emit(matchGain(reference, file));
   if (!["inspect", "frame", "render"].includes(cmd) || !file || extra.length)
     throw Error(
       "Usage: framert inspect|frame|render <entry.tsx> [--at N] [--out path]",

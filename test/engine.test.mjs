@@ -282,3 +282,62 @@ test("SVG curve, stroke, nested clip and scissor reset", (t) => {
   assert.deepEqual(rgb(50, 20), [0, 0, 0]);
   assert.deepEqual(rgb(80, 30), [0, 255, 0]);
 });
+
+test("two audio tracks overlap, fade, trim and match loudness", (t) => {
+  const dir = temp(t),
+    file = join(dir, "two.tsx"),
+    out = join(dir, "mix.mp4");
+  for (const [name, gain] of [
+    ["a", 1],
+    ["b", 0.5],
+  ])
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=500:sample_rate=48000:duration=2",
+      "-af",
+      "volume=" + gain,
+      join(dir, name + ".wav"),
+    ]);
+  const report = run(
+    "normalize-audio",
+    join(dir, "b.wav"),
+    "--reference",
+    join(dir, "a.wav"),
+  );
+  assert.ok(Math.abs(report.gain - 2) < 0.1);
+  writeFileSync(
+    file,
+    `export default {width:32,height:32,fps:[10,1],frames:20,audio:[{src:"a.wav",duration:10,fadeIn:2},{src:"b.wav",offset:2,start:5,duration:10,fadeOut:2}],render(){return []}}`,
+  );
+  run("render", file, "--out", out);
+  const pcm = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    out,
+    "-f",
+    "s16le",
+    "-",
+  ]);
+  const peak = (ms) =>
+    Math.max(
+      ...Array.from({ length: 480 }, (_, i) =>
+        pcm.readInt16LE((ms * 48 + i) * 2),
+      ),
+    );
+  assert.ok(
+    peak(20) < 1000 &&
+      peak(400) > 3500 &&
+      peak(750) > 5400 &&
+      peak(1100) > 1600 &&
+      peak(1480) < 600 &&
+      peak(1800) < 100,
+  );
+  assert.ok(
+    run("audio", out).silence.some((s) => s.start > 1.4 && s.start < 1.6),
+  );
+});

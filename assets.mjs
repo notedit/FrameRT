@@ -41,7 +41,7 @@ export async function resolveAssets(file, video) {
   return { manifest, paths };
 }
 
-export function audioArgs(video) {
+export function audioArgs(video, codec = "aac") {
   const {
     audio = [],
     fps: [n, d],
@@ -49,37 +49,72 @@ export function audioArgs(video) {
     assets,
   } = video;
   if (!audio.length) return [];
-  const [{ start = 0, gain = 1, src }] = audio;
-  if (
-    audio.length !== 1 ||
-    !src.toLowerCase().endsWith(".wav") ||
-    !Number.isSafeInteger(start) ||
-    start < 0 ||
-    start >= frames ||
-    !Number.isFinite(gain) ||
-    gain < 0
-  )
-    throw Error(
-      "Expected one WAV with a valid start frame and non-negative gain",
-    );
   const samples = (f) => Number((BigInt(f) * 48000n * BigInt(d)) / BigInt(n));
-  const filter = [
-    "aresample=48000",
-    "volume=" + gain,
-    "adelay=" + samples(start) + "S:all=1",
-    "apad",
-    "atrim=end_sample=" + samples(frames),
-  ];
+  const inputs = [],
+    filters = [];
+  for (const [
+    i,
+    {
+      start = 0,
+      offset = 0,
+      duration = frames - start,
+      fadeIn = 0,
+      fadeOut = 0,
+      gain = 1,
+    },
+  ] of audio.entries()) {
+    if (
+      ![start, offset, duration, fadeIn, fadeOut].every(
+        (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e7,
+      ) ||
+      duration === 0 ||
+      start + duration > frames ||
+      fadeIn + fadeOut > duration ||
+      !Number.isFinite(gain) ||
+      gain < 0
+    )
+      throw Error("Invalid audio track " + i);
+    const count = samples(start + duration) - samples(start);
+    const chain = [
+      "aresample=48000",
+      "atrim=start_sample=" +
+        samples(offset) +
+        ":end_sample=" +
+        (samples(offset) + count),
+      "asetpts=PTS-STARTPTS",
+      "volume=" + gain,
+    ];
+    if (fadeIn) chain.push("afade=t=in:ns=" + samples(fadeIn));
+    if (fadeOut)
+      chain.push(
+        "afade=t=out:ss=" +
+          (count - samples(fadeOut)) +
+          ":ns=" +
+          samples(fadeOut),
+      );
+    chain.push(
+      "adelay=" + samples(start) + "S:all=1",
+      "apad",
+      "atrim=end_sample=" + samples(frames),
+    );
+    filters.push("[" + (i + 1) + ":a:0]" + chain.join(",") + "[a" + i + "]");
+    inputs.push("-i", assets.paths.audio[i]);
+  }
+  filters.push(
+    audio.map((_, i) => "[a" + i + "]").join("") +
+      "amix=inputs=" +
+      audio.length +
+      ":normalize=0[mix]",
+  );
   return [
-    "-i",
-    assets.paths.audio[0],
+    ...inputs,
+    "-filter_complex",
+    filters.join(";"),
     "-map",
     "0:v:0",
     "-map",
-    "1:a:0",
-    "-af",
-    filter.join(","),
+    "[mix]",
     "-c:a",
-    "aac",
+    codec,
   ];
 }
