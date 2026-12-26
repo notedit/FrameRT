@@ -111,7 +111,10 @@ export function keyframes(
   return tween(frame, [f, g], [a, b]);
 }
 
-export function defineVideo(video: {
+export function defineVideo<
+  V extends Record<string, string | number | boolean> = Record<string, never>,
+>(video: {
+  variables?: V;
   width: number;
   height: number;
   fps: [number, number];
@@ -128,7 +131,11 @@ export function defineVideo(video: {
     fadeOut?: number;
     gain?: number;
   }[];
-  render(context: { frame: number; time: number }): Scene;
+  render(context: {
+    frame: number;
+    time: number;
+    variables: Readonly<V>;
+  }): Scene;
 }) {
   return video;
 }

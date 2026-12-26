@@ -3,7 +3,7 @@ import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 const valid = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
 
-export async function loadProject(file) {
+export async function loadProject(file, overrides = {}) {
   const result = await build({
     entryPoints: [file],
     bundle: true,
@@ -29,7 +29,24 @@ export async function loadProject(file) {
     typeof render !== "function"
   )
     throw Error("Invalid video metadata");
-  return { ...video, assets: await resolveAssets(file, video) };
+  const defaults = video.variables ?? {};
+  if (!overrides || Array.isArray(overrides) || typeof overrides !== "object")
+    throw Error("Expected JSON object for variables");
+  for (const [key, value] of Object.entries(overrides)) {
+    if (
+      !Object.hasOwn(defaults, key) ||
+      typeof value !== typeof defaults[key] ||
+      !["number", "string", "boolean"].includes(typeof value)
+    )
+      throw Error("Unknown or invalid variable " + key);
+  }
+  const variables = Object.freeze({ ...defaults, ...overrides });
+  return {
+    ...video,
+    variables,
+    render: (ctx) => video.render({ ...ctx, variables }),
+    assets: await resolveAssets(file, video),
+  };
 }
 
 export function* packets(video, start, count) {

@@ -415,3 +415,62 @@ test("agent scaffold, environment check, discovery and frame diagnostics", (t) =
   );
   assert.equal(report.diagnostics[0].frame, 1);
 });
+
+test("batch isolates invalid variables and emits distinct WebM and GIF variants", (t) => {
+  const dir = temp(t),
+    manifest = join(dir, "jobs.json");
+  writeFileSync(
+    join(dir, "entry.tsx"),
+    `import {Rect} from '@framert/core'
+ export default {width:64,height:64,frames:4,fps:[10,1],variables:{color:"#ff0000"},render({variables}){return <Rect width={64} height={64} fill={variables.color}/>}}`,
+  );
+  writeFileSync(
+    manifest,
+    JSON.stringify(
+      [
+        { out: "red.webm", quality: "draft" },
+        { out: "bad.mp4", vars: { color: 1 } },
+        { out: "blue.gif", vars: { color: "#0000ff" } },
+      ].map((v) => ({ ...v, entry: "entry.tsx" })),
+    ),
+  );
+  const r = spawnSync(process.execPath, ["cli.mjs", "batch", manifest]);
+  assert.equal(r.status, 1);
+  assert.deepEqual(
+    JSON.parse(r.stdout).results.map((x) => x.ok),
+    [true, false, true],
+  );
+  for (const [file, codec, channel] of [
+    ["red.webm", "vp9", 0],
+    ["blue.gif", "gif", 2],
+  ]) {
+    const path = join(dir, file);
+    const [v] = JSON.parse(
+      execFileSync("ffprobe", [
+        "-v",
+        "error",
+        "-count_frames",
+        "-show_streams",
+        "-of",
+        "json",
+        path,
+      ]),
+    ).streams;
+    assert.equal(v.codec_name, codec);
+    assert.equal(v.nb_read_frames, "4");
+    const rgb = execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-i",
+      path,
+      "-frames:v",
+      "1",
+      "-pix_fmt",
+      "rgb24",
+      "-f",
+      "rawvideo",
+      "-",
+    ]);
+    assert.ok(rgb[channel] > 200);
+  }
+});
