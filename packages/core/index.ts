@@ -79,6 +79,9 @@ export function defineVideo(video: {
   height: number;
   fps: [number, number];
   frames: number;
+  images?: Record<string, string>;
+  fonts?: Record<string, string>;
+  audio?: { src: string; start?: number; gain?: number }[];
   render(context: { frame: number; time: number }): Scene;
 }) {
   return video;

@@ -123,3 +123,25 @@ test("decode MP4 and compare marker positions with direct PNG renders", (t) => {
     }
   }
 });
+test("asset hashes, missing files and root boundaries", (t) => {
+  const dir = temp(t),
+    entry = join(dir, "scene.tsx");
+  const scene = (src) =>
+    writeFileSync(
+      entry,
+      `export default {width:10,height:10,frames:3,fps:[30,1],images:{hero:${JSON.stringify(src)}},render(){return []}}`,
+    );
+  scene("hero.png");
+  const failure = () =>
+    JSON.parse(
+      spawnSync(process.execPath, ["cli.mjs", "inspect", entry]).stdout,
+    ).code;
+  assert.equal(failure(), "ASSET_MISSING");
+  writeFileSync(join(dir, "hero.png"), "abc");
+  assert.equal(
+    run("inspect", entry).assets[0].sha256,
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  scene("../");
+  assert.equal(failure(), "ASSET_OUTSIDE_ROOT");
+});

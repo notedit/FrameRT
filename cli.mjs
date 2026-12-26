@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { resolveAssets } from "./assets.mjs";
 import { build } from "esbuild";
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -39,7 +40,7 @@ async function loadProject(file) {
     typeof render !== "function"
   )
     throw Error("Invalid video metadata");
-  return video;
+  return { ...video, assets: await resolveAssets(file, video) };
 }
 
 function* packets(video, start, count) {
@@ -142,6 +143,9 @@ async function main() {
       height,
       fps,
       frames,
+      ...(video.assets.manifest.length
+        ? { assets: video.assets.manifest }
+        : {}),
       duration: (frames * fps[1]) / fps[0],
     });
   const still = cmd === "frame";
@@ -161,6 +165,11 @@ async function main() {
   emit({ type: "complete", out, frames: still ? 1 : frames });
 }
 main().catch((e) => {
-  emit({ type: "error", message: e.message });
+  emit({
+    type: "error",
+    code: e.code ?? "PROJECT_ERROR",
+    asset: e.asset,
+    message: e.message,
+  });
   process.exitCode = 1;
 });
