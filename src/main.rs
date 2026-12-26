@@ -1,10 +1,15 @@
+mod layers;
+use layers::Layer;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use wgpu::{util::DeviceExt, *};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
+    #[serde(default)]
+    images: HashMap<String, String>,
     version: u32,
     width: u32,
     height: u32,
@@ -12,6 +17,7 @@ struct Header {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rect {
+    texture: Option<Layer>,
     x: f32,
     y: f32,
     width: f32,
@@ -131,11 +137,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         multisample: Default::default(),
         multiview: None,
     });
+    let mut cache = HashMap::new();
+    let mut bytes = 0usize;
     let mut out = io::stdout().lock();
     for line in lines {
         let rects: Vec<Rect> = serde_json::from_str(&line?)?;
         if rects.len() > 100000 {
             return Err("node limit".into());
+        }
+        // Evict only between frames so all draw ranges remain valid.
+        if bytes > 128 << 20 || cache.len() > 512 {
+            cache.clear();
+            bytes = 0;
+        }
+        let mut batches: Vec<(Option<Layer>, std::ops::Range<u32>)> = Vec::new();
+        for (index, rect) in rects.iter().enumerate() {
+            let key = &rect.texture;
+            if let Some((last, range)) = batches.last_mut() {
+                if last == key {
+                    range.end += 1;
+                    continue;
+                }
+            }
+            if !cache.contains_key(key) {
+                let (bind, cost) = layers::upload(&device, &queue, &pipeline, key.as_ref(), &h)?;
+                bytes += cost;
+                if bytes > 512 << 20 {
+                    return Err("texture budget exceeded".into());
+                }
+                cache.insert(key.clone(), bind);
+            }
+            batches.push((key.clone(), index as u32..index as u32 + 1));
         }
         let data = rects
             .into_iter()
@@ -162,7 +194,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !data.is_empty() {
                 pass.set_pipeline(&pipeline);
                 pass.set_vertex_buffer(0, vertices.slice(..));
-                pass.draw(0..4, 0..data.len() as u32);
+                for (key, range) in &batches {
+                    pass.set_bind_group(0, &cache[key], &[]);
+                    pass.draw(0..4, range.clone());
+                }
             }
         }
         encoder.copy_texture_to_buffer(

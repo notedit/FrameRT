@@ -1,3 +1,5 @@
+@group(0) @binding(0) var layer: texture_2d<f32>;
+@group(0) @binding(1) var linearSampler: sampler;
 struct Vertex {
   @builtin(position) pos: vec4f,
   @location(0) local: vec2f,
@@ -23,5 +25,6 @@ struct Vertex {
 @fragment fn fs(v: Vertex) -> @location(0) vec4f {
   let q = abs(v.local) - v.halfSize + v.radius;
   let d = length(max(q, vec2f(0))) + min(max(q.x,q.y),0.0) - v.radius;
-  return vec4f(v.color.rgb, v.color.a * clamp(0.5-d,0.0,1.0));
+  let uv = v.local / (2.0 * v.halfSize) + 0.5;
+  return textureSample(layer, linearSampler, uv) * vec4f(v.color.rgb, v.color.a * clamp(0.5-d,0.0,1.0));
 }

@@ -49,7 +49,12 @@ function* packets(video, start, count) {
     height,
     fps: [n, d],
   } = video;
-  yield JSON.stringify({ version: 1, width, height }) + "\n";
+  yield JSON.stringify({
+    version: 1,
+    width,
+    height,
+    images: video.assets.paths.images,
+  }) + "\n";
   for (let frame = start; frame < start + count; frame++) {
     try {
       const scene = video.render({ frame, time: (frame * d) / n });

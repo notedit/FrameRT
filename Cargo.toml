@@ -9,6 +9,9 @@ pollster = "0.3"
 serde = {version="1", features=["derive"]}
 serde_json = "1"
 bytemuck = "1"
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg"] }
+fontdue = "0.9"
+resvg = { version = "0.45", default-features = false }
 
 [profile.dev]
 debug = 0

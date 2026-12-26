@@ -1,4 +1,5 @@
 export type Shape = {
+  texture?: { kind: "image"; src: string };
   x: number;
   y: number;
   width: number;
@@ -96,4 +97,14 @@ export function tween(
   if (end <= start) throw Error("Invalid tween interval");
   const t = Math.min(1, Math.max(0, (frame - start) / (end - start)));
   return a + (b - a) * (easing === "linear" ? t : 1 - (1 - t) ** 3);
+}
+
+export function Image({
+  src,
+  ...props
+}: Omit<RectProps, "fill" | "texture"> & { src: string }): Shape {
+  return {
+    ...Rect({ ...props, fill: "#ffffff" }),
+    texture: { kind: "image", src },
+  };
 }

@@ -200,3 +200,51 @@ test("WAV resamples, starts at frame 5, and pads with silence", (t) => {
       peak(35000, 47000) < 100,
   );
 });
+function renderPixels(dir, scene, config = "") {
+  const entry = join(dir, "project.tsx"),
+    out = join(dir, "still.png");
+  writeFileSync(
+    entry,
+    `import * as RT from "@framert/core"
+ export default {width:128,height:64,frames:1,fps:[30,1],${config}render(){return <>${scene}</>}}`,
+  );
+  run("frame", entry, "--at", "0", "--out", out);
+  const pixels = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    out,
+    "-pix_fmt",
+    "rgb24",
+    "-f",
+    "rawvideo",
+    "-",
+  ]);
+  return (x, y) =>
+    Array.from(pixels.subarray((y * 128 + x) * 3, (y * 128 + x) * 3 + 3));
+}
+test("image scaling, opacity and ordered batches", (t) => {
+  const dir = temp(t);
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=white:s=8x8",
+    "-frames:v",
+    "1",
+    join(dir, "tile.png"),
+  ]);
+  const rgb = renderPixels(
+    dir,
+    `<RT.Image src="tile" width={100} height={50} opacity={0.5}/>
+ <RT.Rect width={24} height={64} fill="#00ff00"/>
+ <RT.Image src="tile" width={8} height={8}/>`,
+    'images:{tile:"tile.png"},',
+  );
+  assert.deepEqual(rgb(1, 1), [255, 255, 255]);
+  assert.deepEqual(rgb(18, 4), [0, 255, 0]);
+  assert.ok(Math.abs(rgb(90, 40)[0] - 188) <= 1);
+  assert.deepEqual(rgb(102, 40), [0, 0, 0]);
+});
