@@ -20,6 +20,7 @@ struct Header {
 #[serde(deny_unknown_fields)]
 struct Rect {
     texture: Option<Layer>,
+    clip: Option<[f32; 4]>,
     x: f32,
     y: f32,
     width: f32,
@@ -152,11 +153,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cache.clear();
             bytes = 0;
         }
-        let mut batches: Vec<(Option<Layer>, std::ops::Range<u32>)> = Vec::new();
+        let mut batches: Vec<(Option<Layer>, [u32; 4], std::ops::Range<u32>)> = Vec::new();
         for (index, rect) in rects.iter().enumerate() {
             let key = &rect.texture;
-            if let Some((last, range)) = batches.last_mut() {
-                if last == key {
+            let [x, y, right, bottom] =
+                rect.clip
+                    .unwrap_or([0., 0., h.width as f32, h.height as f32]);
+            let clip = [
+                x.round() as u32,
+                y.round() as u32,
+                (right.round() as u32).min(h.width),
+                (bottom.round() as u32).min(h.height),
+            ];
+            if clip[2] <= clip[0] || clip[3] <= clip[1] {
+                continue;
+            }
+            if let Some((last, bounds, range)) = batches.last_mut() {
+                if last == key && *bounds == clip && range.end == index as u32 {
                     range.end += 1;
                     continue;
                 }
@@ -169,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 cache.insert(key.clone(), bind);
             }
-            batches.push((key.clone(), index as u32..index as u32 + 1));
+            batches.push((key.clone(), clip, index as u32..index as u32 + 1));
         }
         let data = rects
             .into_iter()
@@ -196,7 +209,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !data.is_empty() {
                 pass.set_pipeline(&pipeline);
                 pass.set_vertex_buffer(0, vertices.slice(..));
-                for (key, range) in &batches {
+                for (key, [x, y, r, b], range) in &batches {
+                    pass.set_scissor_rect(*x, *y, r - x, b - y);
                     pass.set_bind_group(0, &cache[key], &[]);
                     pass.draw(0..4, range.clone());
                 }

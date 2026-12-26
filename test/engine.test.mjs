@@ -268,3 +268,17 @@ test("project font draws bilingual lines relative to baseline", (t) => {
   }
   assert.deepEqual(rgb(5, 1), [0, 0, 0]);
 });
+test("SVG curve, stroke, nested clip and scissor reset", (t) => {
+  const rgb = renderPixels(
+    temp(t),
+    `<RT.Group x={10}><RT.Clip width={40} height={64}><RT.Clip x={5} width={90} height={60}>
+ <RT.Path width={100} height={60} fill="#ff0000" d="M0 0 H100 V50 Q50 60 0 50 Z"/>
+ </RT.Clip></RT.Clip></RT.Group>
+ <RT.Path d="M70 30 H120" width={128} height={64} strokeWidth={6} filled={false} fill="#00ff00"/>`,
+  );
+  assert.deepEqual(rgb(14, 20), [0, 0, 0]);
+  assert.deepEqual(rgb(15, 20), [255, 0, 0]);
+  assert.deepEqual(rgb(49, 53), [255, 0, 0]);
+  assert.deepEqual(rgb(50, 20), [0, 0, 0]);
+  assert.deepEqual(rgb(80, 30), [0, 255, 0]);
+});

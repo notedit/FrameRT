@@ -1,5 +1,14 @@
 export type Shape = {
+  clip?: [number, number, number, number];
   texture?:
+    | {
+        kind: "path";
+        d: string;
+        width: number;
+        height: number;
+        stroke: number;
+        filled: boolean;
+      }
     | { kind: "image"; src: string }
     | {
         kind: "text";
@@ -18,7 +27,8 @@ export type Shape = {
   opacity: number;
 };
 export type Scene = Shape | Scene[];
-type RectProps = Pick<Shape, "width" | "height" | "fill"> & Partial<Shape>;
+type RectProps = Pick<Shape, "width" | "height" | "fill"> &
+  Partial<Omit<Shape, "texture" | "clip">>;
 
 export function Rect({
   x = 0,
@@ -52,6 +62,16 @@ export function Group({
       ? node.map(transform)
       : {
           ...node,
+          ...(node.clip
+            ? {
+                clip: [
+                  x + node.clip[0] * scale,
+                  y + node.clip[1] * scale,
+                  x + node.clip[2] * scale,
+                  y + node.clip[3] * scale,
+                ] as Shape["clip"],
+              }
+            : {}),
           x: x + node.x * scale,
           y: y + node.y * scale,
           width: node.width * scale,
@@ -147,4 +167,46 @@ export function Text({
     ...Rect({ x, y: y - size, width, height, fill, opacity }),
     texture: { kind: "text", text: children, font, size, width, height },
   };
+}
+export function Path({
+  d,
+  width,
+  height,
+  strokeWidth = 0,
+  filled = true,
+  ...props
+}: RectProps & { d: string; strokeWidth?: number; filled?: boolean }): Shape {
+  return {
+    ...Rect({ ...props, width, height }),
+    texture: { kind: "path", width, height, d, stroke: strokeWidth, filled },
+  };
+}
+
+export function Clip({
+  x = 0,
+  y = 0,
+  width,
+  height,
+  children,
+}: {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  children: Scene;
+}): Scene {
+  function intersect(node: Scene): Scene {
+    if (Array.isArray(node)) return node.map(intersect);
+    const [l, t, r, b] = node.clip ?? [x, y, x + width, y + height];
+    return {
+      ...node,
+      clip: [
+        Math.max(l, x),
+        Math.max(t, y),
+        Math.min(r, x + width),
+        Math.min(b, y + height),
+      ],
+    };
+  }
+  return intersect(children);
 }

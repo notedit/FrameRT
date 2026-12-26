@@ -5,6 +5,13 @@ use wgpu::*;
 #[derive(Clone, Debug, Deserialize, Hash, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Layer {
+    Path {
+        d: String,
+        width: u32,
+        height: u32,
+        stroke: u32,
+        filled: bool,
+    },
     Image {
         src: String,
     },
@@ -20,6 +27,38 @@ pub enum Layer {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn raster(layer: &Layer, h: &Header) -> Result<image::RgbaImage> {
     match layer {
+        Layer::Path {
+            d,
+            width,
+            height,
+            stroke,
+            filled,
+        } => {
+            if !(1..=4096).contains(width)
+                || !(1..=4096).contains(height)
+                || !d
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" .,+-\n".contains(&b))
+            {
+                return Err("invalid path".into());
+            }
+            let fill = if *filled { "white" } else { "none" };
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><path d="{d}" fill="{fill}" stroke="white" stroke-width="{stroke}"/></svg>"#
+            );
+            let tree = resvg::usvg::Tree::from_str(&svg, &Default::default())?;
+            if tree.root().children().is_empty() {
+                return Err("empty or invalid SVG path".into());
+            }
+            let mut pixels =
+                resvg::tiny_skia::Pixmap::new(*width, *height).ok_or("invalid path size")?;
+            resvg::render(&tree, Default::default(), &mut pixels.as_mut());
+            let mut data = pixels.take();
+            for pixel in data.chunks_exact_mut(4) {
+                pixel[..3].fill(255);
+            }
+            Ok(image::RgbaImage::from_raw(*width, *height, data).unwrap())
+        }
         Layer::Text {
             font,
             text,
